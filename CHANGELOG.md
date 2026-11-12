@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.12.1] - 2026-11-12
+
+### Security
+
+- rmcp 3.7.0 → 3.9.0 (RUSTSEC-2026-0462: unbounded response body buffering in
+  Streamable HTTP clients) and rustix 1.1.5 → 1.1.6 (RUSTSEC-2026-0486, unsound
+  xattr functions). Lockfile only; no API change (ADR 069 addendum).
+
 ## [2.12.0] - 2026-11-12
 
 ### Changed

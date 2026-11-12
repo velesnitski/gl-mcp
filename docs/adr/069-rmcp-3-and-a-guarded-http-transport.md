@@ -64,3 +64,12 @@ powers. The shipped Dockerfile ran exactly this configuration.
   - refused to start off loopback without a token;
   - 403 for a rebinding `Host` on loopback;
   - 401 without a token or with a wrong one, 200 with the right one.
+
+## Addendum (2026-11-12): rmcp 3.9.0
+
+RUSTSEC-2026-0462 (medium) affects rmcp below 3.9.0: a Streamable HTTP client buffers
+a response body without a bound. gl-mcp's own client is the in-process headless one
+(`transport-io`), so the path is not reachable here, but the lockfile moves to 3.9.0
+so `cargo audit` stays clean. rustix moves to 1.1.6 for RUSTSEC-2026-0486 (unsound
+xattr functions, reached only through `tempfile`). The `3.7` requirement in
+Cargo.toml already admits 3.9; no code change.
