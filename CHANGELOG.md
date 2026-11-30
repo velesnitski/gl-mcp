@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-11-30
+
+### Fixed
+
+- Weekly report: findings of archived (project or group), moved and deleted
+  repositories are no longer carried forward as open; GitLab must confirm the
+  state, any other answer keeps them (ADR 083).
+- Weekly report: platform entries ("GitLab instance (host)", "GitLab runners (n)")
+  are judged fixed after a rename or upgrade instead of carrying forever.
+- End of life: a cycle that still receives backports after its end-of-life date
+  is no longer described as "no security fixes since"; on the latest backport it
+  is MEDIUM, behind it HIGH (patch-level products only).
+
 ## [2.12.1] - 2026-11-12
 
 ### Security

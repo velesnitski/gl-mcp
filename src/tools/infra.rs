@@ -316,6 +316,9 @@ pub(crate) struct Cycle {
     /// `None` = still supported; `Some(None)` = EOL, date unknown.
     pub eol: Option<Option<NaiveDate>>,
     pub latest: Option<String>,
+    /// When `latest` shipped. A date after `eol` means the vendor still backports
+    /// selected fixes to the cycle (ADR 083).
+    pub latest_release: Option<NaiveDate>,
     pub codename: Option<String>,
     /// Marked long-term support (a date or `true` in the data).
     pub lts: bool,
@@ -338,9 +341,10 @@ pub(crate) fn parse_cycles(doc: &Value) -> Vec<Cycle> {
                 _ => None,
             };
             let latest = c["latest"].as_str().map(str::to_string);
+            let latest_release = c["latestReleaseDate"].as_str().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
             let codename = c["codename"].as_str().map(|s| s.to_ascii_lowercase());
             let lts = matches!(&c["lts"], Value::Bool(true) | Value::String(_));
-            Some(Cycle { cycle, eol, latest, codename, lts })
+            Some(Cycle { cycle, eol, latest, latest_release, codename, lts })
         })
         .collect()
 }
@@ -394,6 +398,37 @@ pub(crate) fn verdict(cycles: &[Cycle], version: &str, today: NaiveDate, patch_l
         _ => format!("→ {} (supported)", c.cycle),
     });
     let fix = target.unwrap_or_else(|| "no supported release".to_string());
+    // Past end of life, yet the vendor shipped a patch after that date: selected
+    // fixes are still backported, so "no security fixes since" would be false
+    // (ADR 083). Still outside the maintained releases — only some fixes arrive.
+    let backported = match (cycle.eol, cycle.latest_release, cycle.latest.as_deref()) {
+        (Some(Some(d)), Some(r), Some(l)) if d <= today && r > d => Some((d, r, l)),
+        _ => None,
+    };
+    if let Some((d, r, latest)) = backported {
+        // Only where patch numbers are the vendor's own (patch_lag): a runner's
+        // patch series is not the instance's.
+        let behind = patch_lag && super::dependencies::compare_versions(latest, version) == std::cmp::Ordering::Greater;
+        return Some(if behind {
+            Verdict {
+                severity: "HIGH",
+                note: format!(
+                    "behind the latest {} backport ({latest}, {r}); {} is past end of life ({d}) and gets only selected fixes",
+                    cycle.cycle, cycle.cycle
+                ),
+                fix: format!("→ {latest} now; {fix}"),
+            }
+        } else {
+            Verdict {
+                severity: "MEDIUM",
+                note: format!(
+                    "{} is past end of life ({d}): on the latest backport ({latest}, {r}), but only selected fixes are backported, not all",
+                    cycle.cycle
+                ),
+                fix,
+            }
+        });
+    }
     match cycle.eol {
         Some(Some(d)) if d <= today => Some(Verdict {
             severity: "HIGH",
@@ -606,5 +641,26 @@ mod tests {
         assert_eq!((lag.severity, lag.fix.as_str()), ("HIGH", "→ 22.11.0"), "GitLab-style patch lag");
         assert!(verdict(&c, "22.11.0", today, true).is_none(), "on the latest patch");
         assert_eq!(verdict(&c, "3.18", today, false).unwrap().note, "3.18 is end of life");
+    }
+
+    #[test]
+    fn past_eol_cycle_that_still_gets_backports_is_not_called_unpatched() {
+        let c = parse_cycles(&json!([
+            {"cycle": "41.2", "eol": "2027-01-10", "latest": "41.2.3", "latestReleaseDate": "2026-02-01"},
+            {"cycle": "40.9", "eol": "2025-09-01", "latest": "40.9.7", "latestReleaseDate": "2026-01-20"},
+            {"cycle": "40.8", "eol": "2025-08-01", "latest": "40.8.4", "latestReleaseDate": "2025-07-15"},
+        ]));
+        let today = day("2026-02-15");
+        let on_latest = verdict(&c, "40.9.7", today, true).unwrap();
+        assert_eq!(on_latest.severity, "MEDIUM", "on the newest backport: outside maintenance, not unpatched");
+        assert!(on_latest.note.contains("only selected fixes"), "{}", on_latest.note);
+        assert!(!on_latest.note.contains("no security fixes since"), "false once a backport shipped after EOL");
+        assert_eq!(on_latest.fix, "→ 41.2 (supported until 2027-01-10)");
+        let behind = verdict(&c, "40.9.5", today, true).unwrap();
+        assert_eq!(behind.severity, "HIGH", "missing a backport that exists");
+        assert!(behind.fix.starts_with("→ 40.9.7 now; → 41.2"), "{}", behind.fix);
+        assert_eq!(verdict(&c, "40.9.5", today, false).unwrap().severity, "MEDIUM", "no patch-lag (runners): own patch series");
+        let dead = verdict(&c, "40.8.4", today, true).unwrap();
+        assert!(dead.note.contains("no security fixes since"), "last patch before EOL: genuinely unpatched");
     }
 }

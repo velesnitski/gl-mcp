@@ -1074,6 +1074,71 @@ fn dependency_previous(json: Option<&str>) -> Option<Snapshot> {
     })
 }
 
+/// Why a repository from last week's snapshot will never be rescanned, if GitLab
+/// confirms it (ADR 083): the audit lists only active projects, so without this the
+/// diff would carry such a repository's findings as open in every email. `project`
+/// is `None` on a 404; `archived_group` says whether an ancestor group is archived.
+pub(crate) fn retire_reason(repo: &str, project: Option<&serde_json::Value>, archived_group: bool) -> Option<&'static str> {
+    let Some(p) = project else { return Some("deleted") };
+    if p["archived"].as_bool() == Some(true) || archived_group {
+        return Some("archived");
+    }
+    // An old path redirects to a moved project, which is scanned under its new path.
+    match p["path_with_namespace"].as_str() {
+        Some(now) if now != repo => Some("moved"),
+        _ => None,
+    }
+}
+
+/// A platform pseudo-repository from an earlier snapshot that this run's platform
+/// check covers, so it is judged fixed when no longer reported.
+pub(crate) fn platform_rescanned(repo: &str, checked: super::dependencies::PlatformChecked) -> bool {
+    (checked.instance && repo.starts_with("GitLab instance (")) || (checked.runners && repo.starts_with("GitLab runners ("))
+}
+
+/// Repositories in last week's snapshots that were not scanned this run and that
+/// GitLab confirms archived, moved or deleted. Any other answer (an outage, a
+/// permission error) keeps the repository: findings are never dropped on a guess.
+/// Pseudo-repositories ("GitLab instance (host)") are never looked up.
+async fn retired_repos(
+    client: &crate::client::GitLabClient,
+    previous: &[&Snapshot],
+    scanned: &BTreeSet<String>,
+) -> BTreeMap<String, &'static str> {
+    let candidates: BTreeSet<&str> = previous
+        .iter()
+        .flat_map(|s| s.items.iter().map(|i| i.repo.as_str()))
+        .filter(|r| r.contains('/') && !r.contains(' ') && !scanned.contains(*r))
+        .collect();
+    let mut groups: BTreeMap<String, bool> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    for repo in candidates {
+        let enc = urlencoding::encode(repo);
+        let project = match client.get::<serde_json::Value>(&format!("/projects/{enc}"), &[]).await {
+            Ok(v) => Some(v),
+            Err(crate::error::Error::GitLab { status, .. }) if status.as_u16() == 404 => None,
+            Err(_) => continue,
+        };
+        let mut archived_group = false;
+        if project.is_some() {
+            let parts: Vec<&str> = repo.split('/').collect();
+            for n in 1..parts.len() {
+                let g = parts[..n].join("/");
+                if !groups.contains_key(&g) {
+                    let path = format!("/groups/{}", urlencoding::encode(&g));
+                    let archived = client.get::<serde_json::Value>(&path, &[]).await.ok().and_then(|v| v["archived"].as_bool()) == Some(true);
+                    groups.insert(g.clone(), archived);
+                }
+                archived_group |= groups[&g];
+            }
+        }
+        if let Some(why) = retire_reason(repo, project.as_ref(), archived_group) {
+            out.insert(repo.to_string(), why);
+        }
+    }
+    out
+}
+
 /// The weekly run: audit the group, diff against the previous snapshot (raw JSON,
 /// if any), and return the email plus the snapshot to keep for next week.
 pub async fn weekly_report(
@@ -1086,11 +1151,26 @@ pub async fn weekly_report(
 ) -> crate::error::Result<WeeklyReport> {
     let audit = super::dependencies::collect_audit(client, "", group, max_projects).await?;
     // An unreadable previous snapshot means a baseline week, not a failed report.
-    let previous = dependency_previous(previous_json);
-    let ci_previous: Option<Snapshot> = ci_previous_json.and_then(|j| serde_json::from_str(j).ok());
+    let mut previous = dependency_previous(previous_json);
+    let mut ci_previous: Option<Snapshot> = ci_previous_json.and_then(|j| serde_json::from_str(j).ok());
     let mut scanned: BTreeSet<String> = audit.scans.iter().map(|s| s.path.clone()).collect();
     // The platform answers every run, so its findings can always be judged fixed.
     scanned.extend(audit.infra.iter().filter(|f| f.files.is_empty()).map(|f| f.repo.clone()));
+    // So are last week's platform entries, whatever their name was then (an old
+    // host, another runner count): if the platform answered, they are judged now.
+    if let Some(p) = &previous {
+        scanned.extend(p.items.iter().map(|i| &i.repo).filter(|r| platform_rescanned(r, audit.platform)).cloned());
+    }
+    // Archived, moved or deleted repositories are never rescanned: drop them from
+    // last week's snapshots so their findings stop, rather than carry forever.
+    let prev_refs: Vec<&Snapshot> = previous.iter().chain(ci_previous.iter()).collect();
+    let retired = retired_repos(client, &prev_refs, &scanned).await;
+    for (repo, why) in &retired {
+        tracing::info!("previous snapshot: dropped {repo} ({why})");
+    }
+    for p in previous.iter_mut().chain(ci_previous.iter_mut()) {
+        p.items.retain(|i| !retired.contains_key(&i.repo));
+    }
     let mut items = items_from(&audit.findings, today);
     items.extend(items_from_infra(&audit.infra, today));
     let ci_scanned: BTreeSet<String> = audit.scans.iter().map(|s| s.path.clone()).collect();
@@ -1226,6 +1306,28 @@ mod tests {
         let mut prev = snap("2024-10-19", vec![]);
         prev.schema = SNAPSHOT_SCHEMA + 1;
         assert!(diff(Some(&prev), vec![], "group `acme`", &scanned(&[])).baseline);
+    }
+
+    #[test]
+    fn retired_repos_need_gitlab_to_confirm() {
+        let p = |path: &str, archived: bool| serde_json::json!({"path_with_namespace": path, "archived": archived});
+        assert_eq!(retire_reason("acme/gone", None, false), Some("deleted"));
+        assert_eq!(retire_reason("acme/old", Some(&p("acme/old", true)), false), Some("archived"));
+        assert_eq!(retire_reason("acme/lib/x", Some(&p("acme/lib/x", false)), true), Some("archived"), "archived group");
+        assert_eq!(retire_reason("acme/a/svc", Some(&p("acme/b/svc", false)), false), Some("moved"));
+        assert_eq!(retire_reason("acme/svc", Some(&p("acme/svc", false)), false), None, "active: carried, not dropped");
+        assert_eq!(retire_reason("acme/svc", Some(&serde_json::json!({})), false), None, "unreadable answer keeps it");
+    }
+
+    #[test]
+    fn platform_entries_are_judged_only_when_the_platform_answered() {
+        use super::super::dependencies::PlatformChecked;
+        let both = PlatformChecked { instance: true, runners: true };
+        assert!(platform_rescanned("GitLab instance (old.example.com)", both), "renamed host: judged, not carried");
+        assert!(platform_rescanned("GitLab runners (3)", both), "another runner count: judged");
+        assert!(!platform_rescanned("GitLab runners (3)", PlatformChecked { instance: true, runners: false }), "no runner list: carried");
+        assert!(!platform_rescanned("GitLab instance (x)", PlatformChecked::default()), "instance unreachable: carried");
+        assert!(!platform_rescanned("acme/svc", both));
     }
 
     #[test]

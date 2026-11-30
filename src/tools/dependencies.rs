@@ -1061,8 +1061,17 @@ pub(crate) struct Audit {
     pub findings: Vec<PackageFinding>,
     /// End-of-life findings: base images, platform versions, the GitLab instance.
     pub infra: Vec<infra::InfraFinding>,
+    /// The platform answered this run — instance version, runner list — so its
+    /// previous findings can be judged fixed even when nothing is reported now.
+    pub platform: PlatformChecked,
     /// Partial-failure notes (some repos or advisories could not be fetched).
     pub warnings: String,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct PlatformChecked {
+    pub instance: bool,
+    pub runners: bool,
 }
 
 /// Scan lockfiles and match them against OSV. Shared by the MCP tool and the
@@ -1265,7 +1274,7 @@ pub(crate) async fn collect_audit(
             build_repos,
         });
     }
-    let (infra, infra_warning) = collect_infra(client, &scans).await?;
+    let (infra, infra_warning, platform) = collect_infra(client, &scans).await?;
     Ok(Audit {
         scope,
         name,
@@ -1274,6 +1283,7 @@ pub(crate) async fn collect_audit(
         scans,
         findings,
         infra,
+        platform,
         warnings: format!("{warning}{lookup_warning}{infra_warning}"),
     })
 }
@@ -1282,7 +1292,8 @@ pub(crate) async fn collect_audit(
 /// GitLab instance's version and, where the token may list them, its runners'.
 /// endoflife.date being unreachable is a warning, not a failed audit: the package
 /// findings stand on their own.
-async fn collect_infra(client: &GitLabClient, scans: &[RepoScan]) -> Result<(Vec<infra::InfraFinding>, String)> {
+async fn collect_infra(client: &GitLabClient, scans: &[RepoScan]) -> Result<(Vec<infra::InfraFinding>, String, PlatformChecked)> {
+    let mut platform = PlatformChecked::default();
     let today = chrono::Utc::now().date_naive();
     let eol = infra::EndOfLife::from_env()?;
     let mut products: BTreeSet<String> = scans.iter().flat_map(|s| s.infra_refs.iter().map(|(_, r)| r.product.clone())).collect();
@@ -1317,6 +1328,7 @@ async fn collect_infra(client: &GitLabClient, scans: &[RepoScan]) -> Result<(Vec
     let host = client.host();
     if let (Ok(v), Some(gl)) = (client.get::<Value>("/version", &[]).await, cycles.get("gitlab")) {
         let version = v["version"].as_str().unwrap_or("").split('-').next().unwrap_or("").to_string();
+        platform.instance = !version.is_empty();
         if let Some(verdict) = infra::verdict(gl, &version, today, true) {
             out.push(infra::InfraFinding {
                 repo: format!("GitLab instance ({host})"),
@@ -1330,6 +1342,7 @@ async fn collect_infra(client: &GitLabClient, scans: &[RepoScan]) -> Result<(Vec
         // Runners: listing every runner needs an admin token; without one this is
         // skipped. Grouped per release line: one finding names every runner on it.
         if let Ok(runners) = client.get_all_pages::<Value>("/runners/all", &[("per_page", "100")], 3).await {
+            platform.runners = true;
             let ids: Vec<u64> = runners.iter().filter_map(|r| r["id"].as_u64()).take(100).collect();
             let paths: Vec<String> = ids.iter().map(|id| format!("/runners/{id}")).collect();
             let details = join_all(paths.iter().map(|p| client.get::<Value>(p, &[]))).await;
@@ -1362,7 +1375,7 @@ async fn collect_infra(client: &GitLabClient, scans: &[RepoScan]) -> Result<(Vec
     }
     let rank = |s: &str| ["CRITICAL", "HIGH", "MEDIUM", "LOW"].iter().position(|x| *x == s).unwrap_or(9);
     out.sort_by(|a, b| (rank(a.verdict.severity), &a.repo, &a.product).cmp(&(rank(b.verdict.severity), &b.repo, &b.product)));
-    Ok((out, warning))
+    Ok((out, warning, platform))
 }
 
 /// Audit pinned dependencies across one project or a whole group.
