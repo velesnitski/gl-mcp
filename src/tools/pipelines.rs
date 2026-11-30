@@ -469,7 +469,7 @@ pub async fn analyze_pipeline_failures(
         .iter()
         .filter(|r| r.automated && r.status == "failed")
         .collect();
-    failures.sort_by(|a, b| b.id.cmp(&a.id));
+    failures.sort_by_key(|x| std::cmp::Reverse(x.id));
     let analyzed: Vec<&&Run> = failures.iter().take(max_logs).collect();
 
     if failures.is_empty() {
@@ -551,7 +551,7 @@ pub async fn analyze_pipeline_failures(
     out.push("| # | Class | Root cause | Example |".to_string());
     out.push("|---|-------|-----------|---------|".to_string());
     let mut rows: Vec<_> = clusters.iter().collect();
-    rows.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+    rows.sort_by_key(|x| std::cmp::Reverse(x.1.0));
     for ((class, sig), (count, project, url)) in &rows {
         let icon = match class.as_str() {
             "transient" => "🔁",
@@ -880,12 +880,11 @@ pub async fn get_pipeline(
                 // Include the numeric job id so get_job_log can be called directly.
                 let mut line =
                     format!("- {icon} **{name}** [{status}] (job {job_id}) {duration:.0}s");
-                if status == "failed" {
-                    if let Some(reason) = job["failure_reason"].as_str() {
-                        if !reason.is_empty() {
-                            let _ = write!(line, " — {reason}");
-                        }
-                    }
+                if status == "failed"
+                    && let Some(reason) = job["failure_reason"].as_str()
+                    && !reason.is_empty()
+                {
+                    let _ = write!(line, " — {reason}");
                 }
                 parts.push(line);
             }
@@ -1209,8 +1208,7 @@ pub async fn create_pipeline_schedule(
 
     let id = s["id"].as_u64().unwrap_or(0);
     let next = s["next_run_at"].as_str().unwrap_or("?");
-    Ok(vec![
-        format!("Pipeline schedule **{description}** created for **{project_id}**."),
+    Ok([format!("Pipeline schedule **{description}** created for **{project_id}**."),
         String::new(),
         format!("**ID:** {id}"),
         format!("**Ref:** {ref_name} (verified to resolve)"),
@@ -1218,8 +1216,7 @@ pub async fn create_pipeline_schedule(
         format!("**Active:** {active}"),
         format!("**Next run:** {next}"),
         String::new(),
-        format!("_Prove it now rather than waiting for the interval: `play_pipeline_schedule` with schedule_id {id}._"),
-    ]
+        format!("_Prove it now rather than waiting for the interval: `play_pipeline_schedule` with schedule_id {id}._")]
     .join("\n"))
 }
 
@@ -1811,6 +1808,140 @@ pub(crate) fn render_get_ci_variables(variables: Vec<Value>) -> String {
     lines.join("\n")
 }
 
+/// Why a pipeline failed without creating any job. GraphQL `failureReason` names the
+/// category; for a configuration error REST's `yaml_errors` is often empty, so CI
+/// Lint is run against the pipeline's own commit to name the offending keys.
+/// Best effort: a failed lookup is reported in the output, never fails the tool.
+async fn zero_job_reason(client: &GitLabClient, encoded: &str, p: &Value) -> String {
+    const Q: &str = "query($path: ID!, $iid: ID!) { project(fullPath: $path) { pipeline(iid: $iid) { failureReason } } }";
+    let reason = async {
+        let project: Value = client.get(&format!("/projects/{encoded}"), &[]).await?;
+        let path = project["path_with_namespace"].as_str().unwrap_or_default();
+        let iid = p["iid"].as_u64().unwrap_or_default().to_string();
+        let data = client
+            .graphql(Q, serde_json::json!({ "path": path, "iid": iid }))
+            .await?;
+        Ok::<_, crate::error::Error>(
+            data["project"]["pipeline"]["failureReason"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        )
+    }
+    .await;
+    let mut out = match &reason {
+        Ok(r) if !r.is_empty() => format!("**Failure reason (no jobs were created):** {r}"),
+        Ok(_) => "**Failed with no jobs and no recorded reason.**".to_string(),
+        Err(e) => format!("**Failed with no jobs;** reason lookup failed: {e}"),
+    };
+    // Lint when the reason is configuration, or unknown. Skipped for causes that
+    // have nothing to do with the file (a blocked user, a missing permission).
+    let lint_worthy = match &reason {
+        Ok(r) => r.is_empty() || r.to_lowercase().contains("config"),
+        Err(_) => true,
+    };
+    if let (true, Some(sha)) = (lint_worthy, p["sha"].as_str()) {
+        let lint: Result<Value> = client
+            .get(
+                &format!("/projects/{encoded}/ci/lint"),
+                &[("content_ref", sha)],
+            )
+            .await;
+        out.push_str(&render_lint(lint.ok().as_ref()));
+    }
+    out
+}
+
+/// Lint a project's CI configuration: a committed ref, or YAML not yet committed.
+pub async fn lint_ci_config(
+    client: &GitLabClient,
+    project_id: &str,
+    ref_name: Option<&str>,
+    content: Option<&str>,
+) -> Result<String> {
+    let enc = urlencoding::encode(project_id);
+    if let Some(yaml) = content.filter(|c| !c.trim().is_empty()) {
+        let l: Value = client
+            .post(
+                &format!("/projects/{enc}/ci/lint"),
+                &serde_json::json!({ "content": yaml, "dry_run": false }),
+            )
+            .await?;
+        return Ok(render_ci_lint("the given YAML", &l));
+    }
+    let r = match ref_name.filter(|r| !r.is_empty()) {
+        Some(r) => r.to_string(),
+        None => {
+            let p: Value = client.get(&format!("/projects/{enc}"), &[]).await?;
+            p["default_branch"].as_str().unwrap_or("main").to_string()
+        }
+    };
+    let l: Value = client
+        .get(
+            &format!("/projects/{enc}/ci/lint"),
+            &[("content_ref", r.as_str())],
+        )
+        .await?;
+    Ok(render_ci_lint(&format!("`{r}`"), &l))
+}
+
+/// CI Lint result as a short report: verdict, errors (they name the keys), warnings.
+pub(crate) fn render_ci_lint(target: &str, l: &Value) -> String {
+    let errors = crate::tools::projects::str_list(&l["errors"]);
+    let warnings = crate::tools::projects::str_list(&l["warnings"]);
+    let valid = l["valid"].as_bool() == Some(true) && errors.is_empty();
+    let mut out = if valid {
+        format!("**CI Lint — {target}:** valid ✅")
+    } else {
+        format!("**CI Lint — {target}:** ❌ {} error(s)", errors.len())
+    };
+    for e in &errors {
+        let _ = write!(out, "\n- {e}");
+    }
+    for w in &warnings {
+        let _ = write!(out, "\n- ⚠️ {w}");
+    }
+    if let Some(n) = l["includes"].as_array().map(Vec::len).filter(|n| *n > 0) {
+        let _ = write!(out, "\n_{n} included file(s) resolved._");
+    }
+    if !valid
+        && errors
+            .iter()
+            .any(|e| e.contains("should be a string or a nested array"))
+    {
+        out.push_str("\n_Hint: an unquoted script line containing `: ` (e.g. a `KEY: value` header) is read as a YAML mapping — quote the whole line._");
+    }
+    out
+}
+
+/// CI Lint verdict as lines appended to the zero-job reason.
+fn render_lint(lint: Option<&Value>) -> String {
+    let Some(l) = lint else {
+        return "\n_CI Lint unavailable for this commit._".into();
+    };
+    let errors = crate::tools::projects::str_list(&l["errors"]);
+    let warnings = crate::tools::projects::str_list(&l["warnings"]);
+    let mut out = String::new();
+    if l["valid"].as_bool() == Some(true) && errors.is_empty() {
+        out.push_str(
+            "\n**CI Lint at this commit:** valid — the configuration itself is not the cause.",
+        );
+    } else if !errors.is_empty() {
+        let _ = write!(
+            out,
+            "\n**CI Lint at this commit — {} error(s):**",
+            errors.len()
+        );
+        for e in &errors {
+            let _ = write!(out, "\n- {e}");
+        }
+    }
+    for w in &warnings {
+        let _ = write!(out, "\n- ⚠️ {w}");
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2392,138 +2523,4 @@ mod tests {
         assert_eq!(render_variable("TIER", "gold"), "- `TIER` = `gold`");
         assert_eq!(render_variable("DEPLOY_ID", "42"), "- `DEPLOY_ID` = `42`");
     }
-}
-
-/// Why a pipeline failed without creating any job. GraphQL `failureReason` names the
-/// category; for a configuration error REST's `yaml_errors` is often empty, so CI
-/// Lint is run against the pipeline's own commit to name the offending keys.
-/// Best effort: a failed lookup is reported in the output, never fails the tool.
-async fn zero_job_reason(client: &GitLabClient, encoded: &str, p: &Value) -> String {
-    const Q: &str = "query($path: ID!, $iid: ID!) { project(fullPath: $path) { pipeline(iid: $iid) { failureReason } } }";
-    let reason = async {
-        let project: Value = client.get(&format!("/projects/{encoded}"), &[]).await?;
-        let path = project["path_with_namespace"].as_str().unwrap_or_default();
-        let iid = p["iid"].as_u64().unwrap_or_default().to_string();
-        let data = client
-            .graphql(Q, serde_json::json!({ "path": path, "iid": iid }))
-            .await?;
-        Ok::<_, crate::error::Error>(
-            data["project"]["pipeline"]["failureReason"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
-        )
-    }
-    .await;
-    let mut out = match &reason {
-        Ok(r) if !r.is_empty() => format!("**Failure reason (no jobs were created):** {r}"),
-        Ok(_) => "**Failed with no jobs and no recorded reason.**".to_string(),
-        Err(e) => format!("**Failed with no jobs;** reason lookup failed: {e}"),
-    };
-    // Lint when the reason is configuration, or unknown. Skipped for causes that
-    // have nothing to do with the file (a blocked user, a missing permission).
-    let lint_worthy = match &reason {
-        Ok(r) => r.is_empty() || r.to_lowercase().contains("config"),
-        Err(_) => true,
-    };
-    if let (true, Some(sha)) = (lint_worthy, p["sha"].as_str()) {
-        let lint: Result<Value> = client
-            .get(
-                &format!("/projects/{encoded}/ci/lint"),
-                &[("content_ref", sha)],
-            )
-            .await;
-        out.push_str(&render_lint(lint.ok().as_ref()));
-    }
-    out
-}
-
-/// Lint a project's CI configuration: a committed ref, or YAML not yet committed.
-pub async fn lint_ci_config(
-    client: &GitLabClient,
-    project_id: &str,
-    ref_name: Option<&str>,
-    content: Option<&str>,
-) -> Result<String> {
-    let enc = urlencoding::encode(project_id);
-    if let Some(yaml) = content.filter(|c| !c.trim().is_empty()) {
-        let l: Value = client
-            .post(
-                &format!("/projects/{enc}/ci/lint"),
-                &serde_json::json!({ "content": yaml, "dry_run": false }),
-            )
-            .await?;
-        return Ok(render_ci_lint("the given YAML", &l));
-    }
-    let r = match ref_name.filter(|r| !r.is_empty()) {
-        Some(r) => r.to_string(),
-        None => {
-            let p: Value = client.get(&format!("/projects/{enc}"), &[]).await?;
-            p["default_branch"].as_str().unwrap_or("main").to_string()
-        }
-    };
-    let l: Value = client
-        .get(
-            &format!("/projects/{enc}/ci/lint"),
-            &[("content_ref", r.as_str())],
-        )
-        .await?;
-    Ok(render_ci_lint(&format!("`{r}`"), &l))
-}
-
-/// CI Lint result as a short report: verdict, errors (they name the keys), warnings.
-pub(crate) fn render_ci_lint(target: &str, l: &Value) -> String {
-    let errors = crate::tools::projects::str_list(&l["errors"]);
-    let warnings = crate::tools::projects::str_list(&l["warnings"]);
-    let valid = l["valid"].as_bool() == Some(true) && errors.is_empty();
-    let mut out = if valid {
-        format!("**CI Lint — {target}:** valid ✅")
-    } else {
-        format!("**CI Lint — {target}:** ❌ {} error(s)", errors.len())
-    };
-    for e in &errors {
-        let _ = write!(out, "\n- {e}");
-    }
-    for w in &warnings {
-        let _ = write!(out, "\n- ⚠️ {w}");
-    }
-    if let Some(n) = l["includes"].as_array().map(Vec::len).filter(|n| *n > 0) {
-        let _ = write!(out, "\n_{n} included file(s) resolved._");
-    }
-    if !valid
-        && errors
-            .iter()
-            .any(|e| e.contains("should be a string or a nested array"))
-    {
-        out.push_str("\n_Hint: an unquoted script line containing `: ` (e.g. a `KEY: value` header) is read as a YAML mapping — quote the whole line._");
-    }
-    out
-}
-
-/// CI Lint verdict as lines appended to the zero-job reason.
-fn render_lint(lint: Option<&Value>) -> String {
-    let Some(l) = lint else {
-        return "\n_CI Lint unavailable for this commit._".into();
-    };
-    let errors = crate::tools::projects::str_list(&l["errors"]);
-    let warnings = crate::tools::projects::str_list(&l["warnings"]);
-    let mut out = String::new();
-    if l["valid"].as_bool() == Some(true) && errors.is_empty() {
-        out.push_str(
-            "\n**CI Lint at this commit:** valid — the configuration itself is not the cause.",
-        );
-    } else if !errors.is_empty() {
-        let _ = write!(
-            out,
-            "\n**CI Lint at this commit — {} error(s):**",
-            errors.len()
-        );
-        for e in &errors {
-            let _ = write!(out, "\n- {e}");
-        }
-    }
-    for w in &warnings {
-        let _ = write!(out, "\n- ⚠️ {w}");
-    }
-    out
 }

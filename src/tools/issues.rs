@@ -6,6 +6,10 @@ use serde_json::Value;
 use std::fmt::Write as _;
 
 /// Search issues across projects, within a project, or within a group.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn search_issues(
     client: &GitLabClient,
     project_id: &str,
@@ -191,10 +195,10 @@ pub async fn create_issue(
     if !labels.is_empty() {
         body["labels"] = Value::String(labels.to_string());
     }
-    if !assignee.is_empty() {
-        if let Some(id) = super::users::lookup_user_id(client, assignee).await? {
-            body["assignee_ids"] = serde_json::json!([id]);
-        }
+    if !assignee.is_empty()
+        && let Some(id) = super::users::lookup_user_id(client, assignee).await?
+    {
+        body["assignee_ids"] = serde_json::json!([id]);
     }
     if let Some(mid) = milestone_id {
         body["milestone_id"] = Value::Number(mid.into());
@@ -208,6 +212,10 @@ pub async fn create_issue(
 }
 
 /// Update an issue.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn update_issue(
     client: &GitLabClient,
     project_id: &str,

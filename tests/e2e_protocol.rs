@@ -91,10 +91,10 @@ fn schema_type(schema: &Value) -> &str {
             .unwrap_or("null");
     }
     for key in ["anyOf", "oneOf"] {
-        if let Some(alts) = schema[key].as_array() {
-            if let Some(alt) = alts.iter().find(|a| a["type"] != "null") {
-                return schema_type(alt);
-            }
+        if let Some(alts) = schema[key].as_array()
+            && let Some(alt) = alts.iter().find(|a| a["type"] != "null")
+        {
+            return schema_type(alt);
         }
     }
     "string"

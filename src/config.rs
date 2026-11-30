@@ -131,10 +131,10 @@ impl Config {
     pub fn domain_map(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
         for inst in &self.instances {
-            if let Ok(url) = url::Url::parse(&inst.url) {
-                if let Some(host) = url.host_str() {
-                    map.insert(host.to_string(), inst.name.clone());
-                }
+            if let Ok(url) = url::Url::parse(&inst.url)
+                && let Some(host) = url.host_str()
+            {
+                map.insert(host.to_string(), inst.name.clone());
             }
         }
         map

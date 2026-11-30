@@ -60,16 +60,13 @@ impl Resolver {
         }
 
         // 2. Auto-detect from URL
-        if identifier.contains("://") {
-            if let Ok(url) = url::Url::parse(identifier) {
-                if let Some(host) = url.host_str() {
-                    if let Some(name) = self.domain_map.get(host) {
-                        if let Some(client) = self.clients.get(name) {
-                            return Ok(client);
-                        }
-                    }
-                }
-            }
+        if identifier.contains("://")
+            && let Ok(url) = url::Url::parse(identifier)
+            && let Some(host) = url.host_str()
+            && let Some(name) = self.domain_map.get(host)
+            && let Some(client) = self.clients.get(name)
+        {
+            return Ok(client);
         }
 
         // 3. Default

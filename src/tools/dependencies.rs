@@ -673,15 +673,13 @@ pub(crate) fn parse_lockfile(kind: LockKind, text: &str, internal_host: &str) ->
                     };
                 } else if let (Some(module), Some(v)) =
                     (current.as_ref(), t.strip_prefix("version"))
-                {
-                    if let Some(ver) = v
+                    && let Some(ver) = v
                         .trim_start()
                         .strip_prefix('=')
                         .map(|x| x.trim().trim_matches('"'))
-                    {
-                        p.push(Ecosystem::Go, module, ver);
-                        current = None;
-                    }
+                {
+                    p.push(Ecosystem::Go, module, ver);
+                    current = None;
                 }
             }
         }
@@ -852,10 +850,10 @@ pub(crate) fn advisory_for(vuln: &Value, dep: &Dep) -> Advisory {
         }
         for range in affected["ranges"].as_array().into_iter().flatten() {
             for event in range["events"].as_array().into_iter().flatten() {
-                if let Some(f) = event["fixed"].as_str() {
-                    if !fixed.iter().any(|x| x == f) {
-                        fixed.push(f.to_string());
-                    }
+                if let Some(f) = event["fixed"].as_str()
+                    && !fixed.iter().any(|x| x == f)
+                {
+                    fixed.push(f.to_string());
                 }
             }
         }

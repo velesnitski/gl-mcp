@@ -142,10 +142,10 @@ impl GitLabClient {
         // Check cache
         {
             let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((stored_at, json_str)) = cache.get(cache_key) {
-                if stored_at.elapsed().as_secs() < ttl_secs {
-                    return Ok(serde_json::from_str(json_str)?);
-                }
+            if let Some((stored_at, json_str)) = cache.get(cache_key)
+                && stored_at.elapsed().as_secs() < ttl_secs
+            {
+                return Ok(serde_json::from_str(json_str)?);
             }
         }
 

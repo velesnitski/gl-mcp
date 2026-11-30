@@ -290,6 +290,10 @@ fn format_full_diffs(
 // ─── Tool implementations ───
 
 /// List commits for a project.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn list_commits(
     client: &GitLabClient,
     project_id: &str,
@@ -408,6 +412,10 @@ pub(crate) fn render_list_commits(
 /// - summary_only=true: file list + stats, no diff content (~10x smaller)
 /// - file="path": only show diff for matching file
 /// - compact=true: strip markdown formatting
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn get_commit_diff(
     client: &GitLabClient,
     project_id: &str,
@@ -479,6 +487,10 @@ pub async fn get_commit_diff(
 }
 
 /// Get MR changes (aggregated diff across all commits).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn get_mr_changes(
     client: &GitLabClient,
     project_id: &str,
@@ -566,6 +578,8 @@ pub(crate) async fn get_file_raw(
     crate::tools::encoding::file_text(&data).ok()
 }
 
+/// Selected lines with their 1-based numbers, and the file's total line count.
+type NumberedLines<'a> = (Vec<(usize, &'a str)>, usize);
 /// Get file content at a specific ref.
 /// Pick a 1-indexed, inclusive line window out of `content`.
 ///
@@ -578,7 +592,7 @@ pub(crate) fn select_lines(
     content: &str,
     start: Option<usize>,
     end: Option<usize>,
-) -> std::result::Result<(Vec<(usize, &str)>, usize), String> {
+) -> std::result::Result<NumberedLines<'_>, String> {
     let lines: Vec<&str> = content.lines().collect();
     let total = lines.len();
     if start.is_none() && end.is_none() {
@@ -1101,13 +1115,14 @@ pub async fn get_team_activity(
             "**Total:** {total_events} events, {total_commits} commits, {} projects\n",
             all_project_ids.len()
         ),
-        format!("| Developer | Events | Commits | MRs opened | MRs merged | Approved | Projects |"),
+        "| Developer | Events | Commits | MRs opened | MRs merged | Approved | Projects |"
+            .to_string(),
         "|-----------|--------|---------|------------|------------|----------|----------|"
             .to_string(),
     ];
 
     // Sort by events descending
-    user_summaries.sort_by(|a, b| b.1.events.cmp(&a.1.events));
+    user_summaries.sort_by_key(|x| std::cmp::Reverse(x.1.events));
 
     for (username, s) in &user_summaries {
         let proj_names: Vec<String> = s
@@ -1232,11 +1247,11 @@ pub async fn get_group_activity(
             if action == "pushed to" || action == "pushed new" {
                 let push_commits = event["push_data"]["commit_count"].as_u64().unwrap_or(0);
                 commits += push_commits;
-                if include_commit_messages {
-                    if let Some(title) = event["push_data"]["commit_title"].as_str() {
-                        let branch = event["push_data"]["ref"].as_str().unwrap_or("?");
-                        push_titles.push(format!("{branch}: {title}"));
-                    }
+                if include_commit_messages
+                    && let Some(title) = event["push_data"]["commit_title"].as_str()
+                {
+                    let branch = event["push_data"]["ref"].as_str().unwrap_or("?");
+                    push_titles.push(format!("{branch}: {title}"));
                 }
             }
             if target_type == "MergeRequest" {
@@ -1456,8 +1471,8 @@ pub async fn compare_developers(
                                 &[("access_raw_diffs", "true")],
                             )
                             .await;
-                        if let Ok(detail) = changes {
-                            if let Some(files) = detail["changes"].as_array() {
+                        if let Ok(detail) = changes
+                            && let Some(files) = detail["changes"].as_array() {
                                 let file_count = files.len() as u64;
                                 total_files += file_count;
                                 match file_count {
@@ -1476,7 +1491,6 @@ pub async fn compare_developers(
                                     }
                                 }
                             }
-                        }
                     }
                 }
 
@@ -1523,13 +1537,11 @@ pub async fn compare_developers(
 
                     for event in &events {
                         let event_pid = event["project_id"].as_u64();
-                        if !project_numeric_ids.is_empty() {
-                            if let Some(epid) = event_pid {
-                                if !project_numeric_ids.contains(&epid) {
+                        if !project_numeric_ids.is_empty()
+                            && let Some(epid) = event_pid
+                                && !project_numeric_ids.contains(&epid) {
                                     continue;
                                 }
-                            }
-                        }
 
                         let action = event["action_name"].as_str().unwrap_or("");
                         let target_type = event["target_type"].as_str().unwrap_or("");
@@ -1634,9 +1646,10 @@ pub async fn compare_developers(
     for _ in &results {
         separator.push_str("|-------");
     }
-    separator.push_str("|");
+    separator.push('|');
 
-    let metrics: Vec<(&str, Box<dyn Fn(&DevStats) -> String>)> = vec![
+    type Metric = (&'static str, Box<dyn Fn(&DevStats) -> String>);
+    let metrics: Vec<Metric> = vec![
         ("Commits", Box::new(|s: &DevStats| s.commits.to_string())),
         (
             "Lines added",
@@ -1721,7 +1734,7 @@ pub async fn compare_developers(
         for _ in &all_usernames {
             matrix_sep.push_str("|---");
         }
-        matrix_sep.push_str("|");
+        matrix_sep.push('|');
         lines.push(matrix_sep);
 
         for reviewer in &results {
@@ -1842,7 +1855,7 @@ pub async fn get_code_hotspots(
         .into_iter()
         .map(|(path, (count, author))| (path, count, author))
         .collect();
-    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    sorted.sort_by_key(|x| std::cmp::Reverse(x.1));
 
     // Take top 20
     let top = sorted.into_iter().take(20).collect::<Vec<_>>();
@@ -2258,11 +2271,8 @@ pub async fn get_team_timezone(
 
     if results.iter().all(|r| r.total_events == 0) {
         return Ok(format!(
-            "{warning}{}",
-            format!(
-                "No activity for any of the {} users in the last {days} days.",
-                usernames.len()
-            )
+            "{warning}No activity for any of the {} users in the last {days} days.",
+            usernames.len()
         ));
     }
 
@@ -2310,7 +2320,7 @@ pub async fn get_team_timezone(
     }
 
     // Sort by total events desc
-    results.sort_by(|a, b| b.total_events.cmp(&a.total_events));
+    results.sort_by_key(|x| std::cmp::Reverse(x.total_events));
 
     if summary_only {
         let active_devs = results.iter().filter(|r| r.total_events > 0).count();

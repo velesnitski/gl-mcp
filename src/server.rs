@@ -1964,13 +1964,11 @@ impl GlMcpServer {
         let timer = crate::logging::ToolTimer::start("get_user_activity", None);
         let mut all_outputs: Vec<String> = Vec::new();
         for (name, client) in self.resolver.all_clients() {
-            match tools::commits::get_user_activity(client, &p.username, hours).await {
-                Ok(text) => {
-                    if !text.contains("No activity.") {
-                        all_outputs.push(format!("### Instance: {name}\n\n{text}"));
-                    }
-                }
-                Err(_) => {} // user not found on this instance — skip silently
+            // An error means the user is not on this instance: skipped silently.
+            if let Ok(text) = tools::commits::get_user_activity(client, &p.username, hours).await
+                && !text.contains("No activity.")
+            {
+                all_outputs.push(format!("### Instance: {name}\n\n{text}"));
             }
         }
         let result = if all_outputs.is_empty() {

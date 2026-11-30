@@ -207,7 +207,7 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::bail!("HTTP transport not compiled (rebuild with --features http)");
             }
         }
-        "stdio" | _ => {
+        _ => {
             let _ = (port, host);
             serve_stdio(config).await
         }

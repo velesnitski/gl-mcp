@@ -171,15 +171,11 @@ fn add_sentry_breadcrumb(tool: &str, duration_ms: u128, status: &str, error: Opt
     //    captured — this is the primary gate.
     // 2. String heuristic (is_actionable_error): fallback for error paths that
     //    only carry a message string (e.g. cross-instance report fallbacks).
-    if status == "error" {
-        if let Some(err) = error {
-            if is_actionable_error(err) {
-                sentry::capture_message(
-                    &format!("Tool error: {tool}: {err}"),
-                    sentry::Level::Error,
-                );
-            }
-        }
+    if status == "error"
+        && let Some(err) = error
+        && is_actionable_error(err)
+    {
+        sentry::capture_message(&format!("Tool error: {tool}: {err}"), sentry::Level::Error);
     }
 }
 
@@ -258,14 +254,13 @@ pub fn log_analytics(event: &AnalyticsEvent) {
 
     let _ = fs::create_dir_all(log_file.parent().unwrap_or(&dir));
 
-    if let Ok(line) = serde_json::to_string(event) {
-        if let Ok(mut f) = fs::OpenOptions::new()
+    if let Ok(line) = serde_json::to_string(event)
+        && let Ok(mut f) = fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&log_file)
-        {
-            let _ = writeln!(f, "{line}");
-        }
+    {
+        let _ = writeln!(f, "{line}");
     }
 }
 

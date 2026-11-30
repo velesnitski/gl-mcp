@@ -138,7 +138,7 @@ pub async fn generate_dev_report(
     let mut projects_processed: usize = 0;
 
     let since_str = since.to_rfc3339();
-    for (&pid, _stats) in &by_project {
+    for &pid in by_project.keys() {
         if projects_processed >= MAX_PROJECTS {
             break;
         }
@@ -673,18 +673,18 @@ fn dev_observations(
     let mut weekend_count = 0u32;
     let mut offhours_count = 0u32;
     for event in events {
-        if let Some(ts_str) = event["created_at"].as_str() {
-            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts_str) {
-                use chrono::Datelike;
-                use chrono::Timelike;
-                let wd = dt.weekday();
-                if wd == chrono::Weekday::Sat || wd == chrono::Weekday::Sun {
-                    weekend_count += 1;
-                }
-                let hour = dt.hour();
-                if hour < 7 || hour >= 22 {
-                    offhours_count += 1;
-                }
+        if let Some(ts_str) = event["created_at"].as_str()
+            && let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts_str)
+        {
+            use chrono::Datelike;
+            use chrono::Timelike;
+            let wd = dt.weekday();
+            if wd == chrono::Weekday::Sat || wd == chrono::Weekday::Sun {
+                weekend_count += 1;
+            }
+            let hour = dt.hour();
+            if !(7..22).contains(&hour) {
+                offhours_count += 1;
             }
         }
     }
@@ -749,7 +749,7 @@ fn dev_observations(
             reviewers == 0
         })
         .collect();
-    if !no_review_mrs.is_empty() && mrs.len() > 0 {
+    if !no_review_mrs.is_empty() && !mrs.is_empty() {
         let pct = (no_review_mrs.len() as f64 / mrs.len() as f64 * 100.0) as u32;
         if pct > 30 {
             observations.push(("obs-red", format!(
@@ -859,24 +859,23 @@ pub async fn generate_team_report(
                                 &[("access_raw_diffs", "true")],
                             )
                             .await;
-                        if let Ok(detail) = changes {
-                            if let Some(files) = detail["changes"].as_array() {
-                                let file_count = files.len() as u64;
-                                total_files += file_count;
-                                match file_count {
-                                    0..=9 => mr_small += 1,
-                                    10..=50 => mr_medium += 1,
-                                    _ => mr_large += 1,
-                                }
-                                for f in files {
-                                    let diff = f["diff"].as_str().unwrap_or("");
-                                    for line in diff.lines() {
-                                        if line.starts_with('+') && !line.starts_with("+++") {
-                                            total_additions += 1;
-                                        } else if line.starts_with('-') && !line.starts_with("---")
-                                        {
-                                            total_deletions += 1;
-                                        }
+                        if let Ok(detail) = changes
+                            && let Some(files) = detail["changes"].as_array()
+                        {
+                            let file_count = files.len() as u64;
+                            total_files += file_count;
+                            match file_count {
+                                0..=9 => mr_small += 1,
+                                10..=50 => mr_medium += 1,
+                                _ => mr_large += 1,
+                            }
+                            for f in files {
+                                let diff = f["diff"].as_str().unwrap_or("");
+                                for line in diff.lines() {
+                                    if line.starts_with('+') && !line.starts_with("+++") {
+                                        total_additions += 1;
+                                    } else if line.starts_with('-') && !line.starts_with("---") {
+                                        total_deletions += 1;
                                     }
                                 }
                             }
@@ -1712,7 +1711,7 @@ pub(crate) fn render_project_report(d: ProjectReportData<'_>) -> String {
         mut all_metrics,
     } = d;
     // Sort worst first
-    all_metrics.sort_by(|a, b| a.score.cmp(&b.score));
+    all_metrics.sort_by_key(|a| a.score);
     let avg_score: f64 = if all_metrics.is_empty() {
         0.0
     } else {
@@ -1829,7 +1828,7 @@ fn issue_counts(metrics: &[FileMetricsPub]) -> Vec<((String, String), usize)> {
         }
     }
     let mut sorted: Vec<_> = counts.into_iter().collect();
-    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    sorted.sort_by_key(|x| std::cmp::Reverse(x.1));
     sorted
 }
 
@@ -1897,11 +1896,7 @@ fn rp_grade_distribution(all_metrics: &[FileMetricsPub]) -> String {
             ("D", grade_d, "#f85149"),
             ("F", grade_f, "#f85149"),
         ] {
-            let width = if max_grade > 0 {
-                count * bar_max / max_grade
-            } else {
-                0
-            };
+            let width = (count * bar_max).checked_div(max_grade).unwrap_or(0);
             let pct = count as f64 / total_analyzed as f64 * 100.0;
             let _ = writeln!(
                 html,
@@ -1914,28 +1909,27 @@ fn rp_grade_distribution(all_metrics: &[FileMetricsPub]) -> String {
 
 fn rp_languages(langs: &Value) -> String {
     let mut html = String::new();
-    if let Some(obj) = langs.as_object() {
-        if !obj.is_empty() {
-            html.push_str("<h2>Language Breakdown</h2>\n");
-            let mut lang_entries: Vec<(&String, f64)> = obj
-                .iter()
-                .filter_map(|(k, v)| v.as_f64().map(|pct| (k, pct)))
-                .collect();
-            lang_entries.sort_by(|a, b| b.1.total_cmp(&a.1));
+    if let Some(obj) = langs.as_object()
+        && !obj.is_empty()
+    {
+        html.push_str("<h2>Language Breakdown</h2>\n");
+        let mut lang_entries: Vec<(&String, f64)> = obj
+            .iter()
+            .filter_map(|(k, v)| v.as_f64().map(|pct| (k, pct)))
+            .collect();
+        lang_entries.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-            let lang_colors = [
-                "#58a6ff", "#3fb950", "#d29922", "#f85149", "#bc8cff", "#f78166", "#7ee787",
-                "#79c0ff",
-            ];
-            for (i, (lang, pct)) in lang_entries.iter().enumerate() {
-                let color = lang_colors.get(i).unwrap_or(&"#8b949e");
-                let width = (*pct * 3.0) as u32; // 100% = 300px
-                let _ = writeln!(
-                    html,
-                    "<div style=\"margin:6px 0;display:flex;align-items:center;gap:10px\"><span style=\"width:100px;text-align:right;font-size:13px\">{}</span><span class=\"bar\" style=\"width:{width}px;background:{color}\"></span><span style=\"color:#8b949e;font-size:13px\">{pct:.1}%</span></div>",
-                    htmlescape(lang),
-                );
-            }
+        let lang_colors = [
+            "#58a6ff", "#3fb950", "#d29922", "#f85149", "#bc8cff", "#f78166", "#7ee787", "#79c0ff",
+        ];
+        for (i, (lang, pct)) in lang_entries.iter().enumerate() {
+            let color = lang_colors.get(i).unwrap_or(&"#8b949e");
+            let width = (*pct * 3.0) as u32; // 100% = 300px
+            let _ = writeln!(
+                html,
+                "<div style=\"margin:6px 0;display:flex;align-items:center;gap:10px\"><span style=\"width:100px;text-align:right;font-size:13px\">{}</span><span class=\"bar\" style=\"width:{width}px;background:{color}\"></span><span style=\"color:#8b949e;font-size:13px\">{pct:.1}%</span></div>",
+                htmlescape(lang),
+            );
         }
     }
     html

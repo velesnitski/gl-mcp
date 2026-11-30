@@ -305,7 +305,7 @@ pub async fn get_user(
 
     let admin_str = if is_admin { " (admin)" } else { "" };
 
-    let parts = vec![
+    let parts = [
         format!("# @{username} — {name}{admin_str}"),
         String::new(),
         format!("**ID:** {id}"),
@@ -577,7 +577,7 @@ pub async fn check_branch_protection(
     let push_access = format_access_levels(pb["push_access_levels"].as_array());
     let merge_access = format_access_levels(pb["merge_access_levels"].as_array());
 
-    let lines = vec![
+    let lines = [
         format!("# Protected branch: {name}"),
         String::new(),
         format!("**Push access:** {push_access}"),
@@ -917,7 +917,7 @@ pub async fn create_deploy_token(
     ];
 
     if !store_as_ci_variable.is_empty() {
-        if let Err(msg) = store_secret_or_revoke(
+        store_secret_or_revoke(
             client,
             project_id,
             store_as_ci_variable,
@@ -929,10 +929,7 @@ pub async fn create_deploy_token(
             ),
             id,
         )
-        .await
-        {
-            return Err(msg);
-        }
+        .await?;
         return Ok(render_credential(
             "Deploy token",
             token_name,
@@ -1122,7 +1119,7 @@ pub(crate) fn pat_request_error(
             ));
         }
     }
-    if !(10..=50).contains(&access_level) || access_level % 10 != 0 {
+    if !(10..=50).contains(&access_level) || !access_level.is_multiple_of(10) {
         return Some("access_level must be 10 (guest), 20 (reporter), 30 (developer), 40 (maintainer) or 50 (owner).".to_string());
     }
     delivery_error(store_as_ci_variable, reveal_token)
@@ -1191,7 +1188,7 @@ pub async fn create_project_access_token(
     ];
 
     if storing {
-        if let Err(msg) = store_secret_or_revoke(
+        store_secret_or_revoke(
             client,
             project_id,
             store_as_ci_variable,
@@ -1200,10 +1197,7 @@ pub async fn create_project_access_token(
             &format!("/projects/{enc}/access_tokens/{id}"),
             id,
         )
-        .await
-        {
-            return Err(msg);
-        }
+        .await?;
         Ok(render_credential(
             "Project access token",
             token_name,
@@ -1360,8 +1354,8 @@ pub async fn get_stale_branches(
             "**Stale Branches: {project_id}** ({} stale / {total} total)\n",
             stale.len()
         ),
-        format!("| Type | Count |"),
-        format!("|------|-------|"),
+        "| Type | Count |".to_string(),
+        "|------|-------|".to_string(),
         format!("| Merged (safe to delete) | {merged_count} |"),
         format!("| Inactive (>{inactive_days}d, not merged) | {inactive_count} |"),
     ];

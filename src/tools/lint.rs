@@ -287,10 +287,10 @@ fn matches_compiled_rule(cr: &CompiledRule, line: &str, file_path: &str) -> bool
     };
 
     // Skip if file matches negative_file_pattern
-    if let Some(ref re) = cr.neg_file_re {
-        if re.is_match(file_path) {
-            return false;
-        }
+    if let Some(ref re) = cr.neg_file_re
+        && re.is_match(file_path)
+    {
+        return false;
     }
 
     // Check main pattern
@@ -299,10 +299,10 @@ fn matches_compiled_rule(cr: &CompiledRule, line: &str, file_path: &str) -> bool
     }
 
     // Check negative pattern (should NOT match)
-    if let Some(ref re) = cr.neg_pattern_re {
-        if re.is_match(line) {
-            return false;
-        }
+    if let Some(ref re) = cr.neg_pattern_re
+        && re.is_match(line)
+    {
+        return false;
     }
 
     true
@@ -386,25 +386,25 @@ pub async fn validate_commit(client: &GitLabClient, project_id: &str, sha: &str)
             let clean_line = &line[1..]; // strip leading +
 
             for cr in compiled_rules {
-                if cr.rule.applies_to.is_empty() || cr.rule.applies_to == "line" {
-                    if matches_compiled_rule(cr, clean_line, file_path) {
-                        let key = (cr.rule.id.clone(), file_path.to_string());
-                        let count = rule_file_counts.entry(key.clone()).or_insert(0);
-                        *count += 1;
+                if (cr.rule.applies_to.is_empty() || cr.rule.applies_to == "line")
+                    && matches_compiled_rule(cr, clean_line, file_path)
+                {
+                    let key = (cr.rule.id.clone(), file_path.to_string());
+                    let count = rule_file_counts.entry(key.clone()).or_insert(0);
+                    *count += 1;
 
-                        if *count <= MAX_VIOLATIONS_PER_RULE_PER_FILE {
-                            violations.push(Violation {
-                                rule_id: cr.rule.id.clone(),
-                                severity: cr.rule.severity,
-                                name: cr.rule.name.clone(),
-                                file: file_path.to_string(),
-                                line: i + 1,
-                                code: clean_line.chars().take(120).collect(),
-                                message: cr.rule.message.clone(),
-                            });
-                        } else {
-                            *suppressed.entry(key).or_insert(0) += 1;
-                        }
+                    if *count <= MAX_VIOLATIONS_PER_RULE_PER_FILE {
+                        violations.push(Violation {
+                            rule_id: cr.rule.id.clone(),
+                            severity: cr.rule.severity,
+                            name: cr.rule.name.clone(),
+                            file: file_path.to_string(),
+                            line: i + 1,
+                            code: clean_line.chars().take(120).collect(),
+                            message: cr.rule.message.clone(),
+                        });
+                    } else {
+                        *suppressed.entry(key).or_insert(0) += 1;
                     }
                 }
             }
@@ -636,25 +636,25 @@ pub async fn validate_mr_changes(
             let clean_line = &line[1..];
 
             for cr in compiled_rules {
-                if cr.rule.applies_to.is_empty() || cr.rule.applies_to == "line" {
-                    if matches_compiled_rule(cr, clean_line, file_path) {
-                        let key = (cr.rule.id.clone(), file_path.to_string());
-                        let count = rule_file_counts.entry(key.clone()).or_insert(0);
-                        *count += 1;
+                if (cr.rule.applies_to.is_empty() || cr.rule.applies_to == "line")
+                    && matches_compiled_rule(cr, clean_line, file_path)
+                {
+                    let key = (cr.rule.id.clone(), file_path.to_string());
+                    let count = rule_file_counts.entry(key.clone()).or_insert(0);
+                    *count += 1;
 
-                        if *count <= MAX_VIOLATIONS_PER_RULE_PER_FILE {
-                            violations.push(Violation {
-                                rule_id: cr.rule.id.clone(),
-                                severity: cr.rule.severity,
-                                name: cr.rule.name.clone(),
-                                file: file_path.to_string(),
-                                line: i + 1,
-                                code: clean_line.chars().take(120).collect(),
-                                message: cr.rule.message.clone(),
-                            });
-                        } else {
-                            *suppressed.entry(key).or_insert(0) += 1;
-                        }
+                    if *count <= MAX_VIOLATIONS_PER_RULE_PER_FILE {
+                        violations.push(Violation {
+                            rule_id: cr.rule.id.clone(),
+                            severity: cr.rule.severity,
+                            name: cr.rule.name.clone(),
+                            file: file_path.to_string(),
+                            line: i + 1,
+                            code: clean_line.chars().take(120).collect(),
+                            message: cr.rule.message.clone(),
+                        });
+                    } else {
+                        *suppressed.entry(key).or_insert(0) += 1;
                     }
                 }
             }
@@ -1388,7 +1388,7 @@ pub async fn analyze_project(
 
     // 4. Aggregate and format
     // Sort by score ascending (worst first for the table, but we show sorted)
-    all_metrics.sort_by(|a, b| a.score.cmp(&b.score));
+    all_metrics.sort_by_key(|a| a.score);
 
     // Grade counts
     let mut grade_counts: BTreeMap<Grade, usize> = BTreeMap::new();
@@ -1418,7 +1418,7 @@ pub async fn analyze_project(
             }
         }
         let mut sorted_issues: Vec<_> = issue_counts.into_iter().collect();
-        sorted_issues.sort_by(|a, b| b.1.cmp(&a.1));
+        sorted_issues.sort_by_key(|x| std::cmp::Reverse(x.1));
         let top_issues: Vec<String> = sorted_issues
             .iter()
             .take(3)
@@ -1470,7 +1470,7 @@ pub async fn analyze_project(
 
     // Show sorted best-to-worst
     let mut sorted_best_first = all_metrics.iter().collect::<Vec<_>>();
-    sorted_best_first.sort_by(|a, b| b.score.cmp(&a.score));
+    sorted_best_first.sort_by_key(|x| std::cmp::Reverse(x.score));
 
     for m in &sorted_best_first {
         let short_path = m.path.rsplit('/').next().unwrap_or(&m.path);
@@ -1614,12 +1614,12 @@ pub async fn validate_project_commits(
     for commit in non_merge.iter().take(sample_size) {
         let sha = commit["id"].as_str().unwrap_or("?");
         let result = validate_commit(client, project_id, sha).await;
-        if let Ok(ref text) = result {
-            if !text.contains("No violations") {
-                commits_with_violations += 1;
-                if text.contains("CRITICAL") {
-                    critical_violations += 1;
-                }
+        if let Ok(ref text) = result
+            && !text.contains("No violations")
+        {
+            commits_with_violations += 1;
+            if text.contains("CRITICAL") {
+                critical_violations += 1;
             }
         }
     }
@@ -2006,11 +2006,11 @@ mod tests {
                     ("negative_pattern", &r.negative_pattern),
                     ("negative_file_pattern", &r.negative_file_pattern),
                 ] {
-                    if !pat.is_empty() {
-                        if let Err(e) = regex::Regex::new(pat) {
-                            let why = e.to_string().lines().last().unwrap_or("").to_string();
-                            problems.push(format!("{file} {} {field}: {why}", r.id));
-                        }
+                    if !pat.is_empty()
+                        && let Err(e) = regex::Regex::new(pat)
+                    {
+                        let why = e.to_string().lines().last().unwrap_or("").to_string();
+                        problems.push(format!("{file} {} {field}: {why}", r.id));
                     }
                 }
             }

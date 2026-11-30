@@ -43,11 +43,7 @@ fn cyrillic_pct(text: &str) -> u8 {
         }
     }
     let total = cyr + lat;
-    if total == 0 {
-        0
-    } else {
-        (cyr * 100 / total) as u8
-    }
+    (cyr * 100).checked_div(total).unwrap_or(0) as u8
 }
 
 /// Classify one project's README. Two calls at most: list the root tree to find
@@ -195,7 +191,7 @@ pub async fn audit_readmes(
             return;
         }
         // Worst first: missing has no size; others by size asc (smallest = worst).
-        rows.sort_by(|a, b| a.size.cmp(&b.size));
+        rows.sort_by_key(|a| a.size);
         out.push(String::new());
         out.push(format!("## {title} ({})", rows.len()));
         out.push(String::new());

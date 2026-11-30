@@ -1413,8 +1413,8 @@ fn trailer_tool(msg: &str) -> Option<String> {
             continue;
         }
         let name = trimmed
-            .splitn(2, ':')
-            .nth(1)
+            .split_once(':')
+            .map(|x| x.1)
             .unwrap_or("")
             .split('<')
             .next()
@@ -1433,9 +1433,10 @@ fn trailer_tool(msg: &str) -> Option<String> {
 /// top authors (cap 3, count desc), distinct tool names from trailers (cap 3),
 /// and the most recent trailed commit as (short_sha, subject) for an evidence link.
 /// Commits arrive newest-first from the API, so the first match is the sample.
-fn ai_usage_details(
-    commits: &[Value],
-) -> (Vec<(String, usize)>, Vec<String>, Option<(String, String)>) {
+/// AI commit authors with counts, tools named, and one sample (sha, title).
+type AiUsage = (Vec<(String, usize)>, Vec<String>, Option<(String, String)>);
+
+fn ai_usage_details(commits: &[Value]) -> AiUsage {
     let mut authors: BTreeMap<String, usize> = BTreeMap::new();
     let mut tools: Vec<String> = Vec::new();
     let mut sample: Option<(String, String)> = None;
@@ -1447,10 +1448,11 @@ fn ai_usage_details(
         if let Some(name) = c["author_name"].as_str() {
             *authors.entry(name.to_string()).or_insert(0) += 1;
         }
-        if let Some(tool) = trailer_tool(msg) {
-            if !tools.contains(&tool) && tools.len() < 3 {
-                tools.push(tool);
-            }
+        if let Some(tool) = trailer_tool(msg)
+            && !tools.contains(&tool)
+            && tools.len() < 3
+        {
+            tools.push(tool);
         }
         if sample.is_none() {
             let sha = c["short_id"]
@@ -1970,11 +1972,12 @@ fn flag_count(results: &[RepoResult], flag: &str) -> usize {
 
 /// Per-team table.
 fn md_team_table(teams: &BTreeMap<String, TeamStats>) -> Vec<String> {
-    let mut out = Vec::new();
-    out.push("### By Team".to_string());
-    out.push(String::new());
-    out.push("| Team | Repos | Active | Configured | Best level | Devs (AI/all) | AI commits % (avg of configured) | Dormant |".to_string());
-    out.push("|------|-------|--------|-----------|-----------|---------------|----------------------------------|---------|".to_string());
+    let mut out = vec![
+        "### By Team".to_string(),
+        String::new(),
+        "| Team | Repos | Active | Configured | Best level | Devs (AI/all) | AI commits % (avg of configured) | Dormant |".to_string(),
+        "|------|-------|--------|-----------|-----------|---------------|----------------------------------|---------|".to_string(),
+    ];
 
     for (name, s) in teams {
         let avg_pct = if s.adopting_ai_pcts.is_empty() {
@@ -2276,12 +2279,10 @@ fn md_dormant(dormant: &[DormantRepo], group_path: &str, dormant_days: u32) -> V
 
 /// Reading-the-report caveats.
 fn md_how_to_read() -> Vec<String> {
-    let mut out = Vec::new();
     // Reading-the-report caveats: the three axes are distinct, and the numbers are
     // a lower bound. Stated so a reader never mistakes "configured" for "used" or
     // treats the commit share as total AI usage.
-    out.push(String::new());
-    out.push("### How to read this".to_string());
+    let mut out = vec![String::new(), "### How to read this".to_string()];
     out.push(
         "- **Config, usage, and visibility are three separate axes.** A repo can be fully \
          configured yet unused (setup present, 0 AI commits — flagged), or heavily used with no \
@@ -3177,17 +3178,21 @@ mod tests {
     /// Two teams: one configured repo with AI commits, one invisible-usage repo
     /// (commits but no config), one untouched repo, plus a dormant one.
     fn scan() -> AdoptionScan {
-        let mut configured = RepoMarkers::default();
-        configured.claude_md = true;
-        configured.claude_md_size = 4000;
-        configured.agents_count = 2;
-        configured.ai_commits = 6;
-        configured.total_commits = 10;
-        configured.ai_commits_default = 6;
+        let configured = RepoMarkers {
+            claude_md: true,
+            claude_md_size: 4000,
+            agents_count: 2,
+            ai_commits: 6,
+            total_commits: 10,
+            ai_commits_default: 6,
+            ..Default::default()
+        };
 
-        let mut invisible = RepoMarkers::default();
-        invisible.ai_commits = 3;
-        invisible.total_commits = 4;
+        let invisible = RepoMarkers {
+            ai_commits: 3,
+            total_commits: 4,
+            ..Default::default()
+        };
 
         AdoptionScan {
             group: "acme".into(),
@@ -3205,66 +3210,76 @@ mod tests {
     /// Every section of both reports populated: L1–L3 repos, in-flight branches,
     /// invisible usage, quality flags, stale config, dormant repos, three teams.
     fn rich_scan() -> AdoptionScan {
-        let mut l3 = RepoMarkers::default();
-        l3.claude_md = true;
-        l3.claude_md_size = 6000;
-        l3.agents_count = 3;
-        l3.skills_count = 2;
-        l3.commands = true;
-        l3.shared_settings = true;
-        l3.hooks = true;
-        l3.mcp_json = true;
-        l3.adr_count = 12;
-        l3.ai_commits = 40;
-        l3.total_commits = 100;
-        l3.ai_commits_default = 25;
-        l3.tasks_dir = true;
-        l3.tasks_recent_commits = 5;
-        l3.claude_recent_commits = 3;
-        l3.ai_mr_count = 4;
-        l3.total_mr_count = 10;
-        l3.adr_recent_commits = 2;
-        l3.ai_mr_merged = 4;
-        l3.ai_mr_unreviewed = 1;
-        l3.claude_md_last_touch = Some("2026-08-20T10:00:00Z".into());
-        l3.ai_authors = vec![("ada".into(), 30), ("lin".into(), 10)];
-        l3.ai_tools = vec!["Claude".into()];
-        l3.ai_sample = Some(("a1b2c3d4".into(), "feat: add parser".into()));
-        l3.ai_author_set = vec!["ada".into(), "lin".into()];
-        l3.all_author_set = vec!["ada".into(), "lin".into(), "sam".into()];
+        let l3 = RepoMarkers {
+            claude_md: true,
+            claude_md_size: 6000,
+            agents_count: 3,
+            skills_count: 2,
+            commands: true,
+            shared_settings: true,
+            hooks: true,
+            mcp_json: true,
+            adr_count: 12,
+            ai_commits: 40,
+            total_commits: 100,
+            ai_commits_default: 25,
+            tasks_dir: true,
+            tasks_recent_commits: 5,
+            claude_recent_commits: 3,
+            ai_mr_count: 4,
+            total_mr_count: 10,
+            adr_recent_commits: 2,
+            ai_mr_merged: 4,
+            ai_mr_unreviewed: 1,
+            claude_md_last_touch: Some("2026-08-20T10:00:00Z".into()),
+            ai_authors: vec![("ada".into(), 30), ("lin".into(), 10)],
+            ai_tools: vec!["Claude".into()],
+            ai_sample: Some(("a1b2c3d4".into(), "feat: add parser".into())),
+            ai_author_set: vec!["ada".into(), "lin".into()],
+            all_author_set: vec!["ada".into(), "lin".into(), "sam".into()],
+            ..Default::default()
+        };
 
-        let mut l2_unused = RepoMarkers::default();
-        l2_unused.claude_md = true;
-        l2_unused.claude_md_size = 900;
-        l2_unused.agents_count = 1;
-        l2_unused.total_commits = 20;
-        l2_unused.claude_md_stale = true;
-        l2_unused.claude_md_lines = 260;
-        l2_unused.claude_md_last_touch = Some("2025-11-01T00:00:00Z".into());
-        l2_unused.all_author_set = vec!["sam".into()];
+        let l2_unused = RepoMarkers {
+            claude_md: true,
+            claude_md_size: 900,
+            agents_count: 1,
+            total_commits: 20,
+            claude_md_stale: true,
+            claude_md_lines: 260,
+            claude_md_last_touch: Some("2025-11-01T00:00:00Z".into()),
+            all_author_set: vec!["sam".into()],
+            ..Default::default()
+        };
 
-        let mut l1 = RepoMarkers::default();
-        l1.agents_md = true;
-        l1.cursor = true;
-        l1.mcp_json = true;
-        l1.mcp_json_inline_secret = true;
-        l1.tasks_dir = true;
-        l1.tasks_recent_commits = 2;
-        l1.total_commits = 15;
-        l1.all_author_set = vec!["kim".into()];
+        let l1 = RepoMarkers {
+            agents_md: true,
+            cursor: true,
+            mcp_json: true,
+            mcp_json_inline_secret: true,
+            tasks_dir: true,
+            tasks_recent_commits: 2,
+            total_commits: 15,
+            all_author_set: vec!["kim".into()],
+            ..Default::default()
+        };
 
-        let mut in_flight = RepoMarkers::default();
-        in_flight.branch_hits = vec!["feature/claude-setup".into()];
-        in_flight.total_commits = 8;
-        in_flight.all_author_set = vec!["kim".into()];
+        let in_flight = RepoMarkers {
+            branch_hits: vec!["feature/claude-setup".into()],
+            total_commits: 8,
+            all_author_set: vec!["kim".into()],
+            ..Default::default()
+        };
 
-        let mut invisible = RepoMarkers::default();
-        invisible.ai_commits = 12;
-        invisible.total_commits = 30;
-        invisible.ai_authors = vec![("joe".into(), 12)];
-        invisible.ai_tools = vec!["Copilot".into()];
-        invisible.ai_author_set = vec!["joe".into()];
-        invisible.all_author_set = vec!["joe".into(), "sam".into()];
+        let invisible = RepoMarkers {
+            ai_commits: 12,
+            total_commits: 30,
+            ai_authors: vec![("joe".into(), 12)],
+            ai_tools: vec!["Copilot".into()],
+            ai_author_set: vec!["joe".into()],
+            all_author_set: vec!["joe".into(), "sam".into()],
+            ..Default::default()
+        };
 
         AdoptionScan {
             group: "acme".into(),
@@ -3511,10 +3526,15 @@ mod tests {
     /// a "1 repo(s) have AI usage but no config" advice line.
     #[test]
     fn benchmark_coverage_and_invisible_suggestion() {
-        let mut configured = RepoMarkers::default();
-        configured.claude_md = true; // a marker → counts as configured
-        let mut invisible = RepoMarkers::default();
-        invisible.ai_commits = 7; // usage evidence, no config marker
+        // A marker → counts as configured; usage evidence with no config marker.
+        let configured = RepoMarkers {
+            claude_md: true,
+            ..Default::default()
+        };
+        let invisible = RepoMarkers {
+            ai_commits: 7,
+            ..Default::default()
+        };
         let results = vec![bench_repo(configured), bench_repo(invisible)];
 
         // org dev rate 20% (1 of 5) → Emerging band, one dev short of Mainstream.
@@ -3540,8 +3560,10 @@ mod tests {
     /// pin both formats so a future refactor can't drop one again.
     #[test]
     fn benchmark_rendered_by_both_paths() {
-        let mut m = RepoMarkers::default();
-        m.claude_md = true;
+        let m = RepoMarkers {
+            claude_md: true,
+            ..Default::default()
+        };
         let b = compute_benchmark(&[bench_repo(m)], 55.0, 6, 11); // Advanced
 
         let md = render_benchmark_md(&b).join("\n");

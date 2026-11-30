@@ -201,7 +201,7 @@ pub(crate) fn unmasked_secret(v: &Value) -> Option<VarHit> {
         protected: v["protected"].as_bool().unwrap_or(false),
         kind,
         len: value.map_or(0, |t| t.trim().chars().count()),
-        fingerprint: value.map_or(0, |t| super::ci_exposure::fingerprint(t)),
+        fingerprint: value.map_or(0, super::ci_exposure::fingerprint),
     })
 }
 

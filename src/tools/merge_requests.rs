@@ -64,6 +64,10 @@ fn assignee_display(mr: &Value) -> String {
 }
 
 /// List merge requests.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn list_merge_requests(
     client: &GitLabClient,
     project_id: &str,
@@ -239,7 +243,7 @@ fn title_from_branch(branch: &str) -> String {
     let re = &*RE;
     if let Some(caps) = re.captures(stripped) {
         let ticket = &caps[1];
-        let rest = caps[2].replace('-', " ").replace('_', " ");
+        let rest = caps[2].replace(['-', '_'], " ");
         let rest = rest.trim();
         if rest.is_empty() {
             return ticket.to_string();
@@ -251,7 +255,7 @@ fn title_from_branch(branch: &str) -> String {
     }
 
     // No ticket — just humanize
-    let humanized = stripped.replace('-', " ").replace('_', " ");
+    let humanized = stripped.replace(['-', '_'], " ");
     let humanized = humanized.trim();
     if humanized.is_empty() {
         return branch.to_string();
@@ -262,6 +266,10 @@ fn title_from_branch(branch: &str) -> String {
 }
 
 /// Create a merge request with smart defaults.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn create_merge_request(
     client: &GitLabClient,
     project_id: &str,
@@ -713,14 +721,14 @@ pub(crate) fn render_get_mr_turnaround(
             "**MR Turnaround: {scope}** (last {days} days, {} MRs)\n",
             stats.len()
         ),
-        format!("| Metric | Value |"),
-        format!("|--------|-------|"),
+        "| Metric | Value |".to_string(),
+        "|--------|-------|".to_string(),
         format!("| Average | {:.1}h |", avg),
         format!("| Median | {:.1}h |", median),
         format!("| Fastest | {:.1}h |", min),
         format!("| Slowest | {:.1}h |", max),
         String::new(),
-        format!("**By author:**"),
+        "**By author:**".to_string(),
     ];
 
     for (author, times) in &by_author {
@@ -883,8 +891,8 @@ pub(crate) fn render_get_mr_dashboard(
 
     let mut lines = vec![
         format!("**MR Dashboard: {group_id}** ({total} open)\n"),
-        format!("| Metric | Value |"),
-        format!("|--------|-------|"),
+        "| Metric | Value |".to_string(),
+        "|--------|-------|".to_string(),
         format!("| Open MRs | {total} |"),
         format!("| Drafts | {drafts} |"),
         format!("| Avg age | {:.0}h ({:.1}d) |", avg_age, avg_age / 24.0),
@@ -1051,8 +1059,8 @@ pub async fn get_mr_review_depth(
             "**Review Depth: {scope}** (last {days}d, {} MRs)\n",
             infos.len()
         ),
-        format!("| Metric | Value |"),
-        format!("|--------|-------|"),
+        "| Metric | Value |".to_string(),
+        "|--------|-------|".to_string(),
         format!("| Avg comments/MR | {:.1} |", avg_notes),
         format!("| Avg discussions/MR | {:.1} |", avg_disc),
         format!(
@@ -1080,7 +1088,7 @@ pub async fn get_mr_review_depth(
     }
 
     // Most-discussed MRs
-    infos.sort_by(|a, b| b.discussions.cmp(&a.discussions));
+    infos.sort_by_key(|x| std::cmp::Reverse(x.discussions));
     lines.push(String::new());
     lines.push("**Most discussed:**".to_string());
     for i in infos.iter().take(5) {
@@ -1201,7 +1209,7 @@ pub async fn get_mr_categories(
 
     let total = mrs.len() as f64;
     let mut sorted_cats: Vec<_> = by_category.iter().collect();
-    sorted_cats.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    sorted_cats.sort_by_key(|x| std::cmp::Reverse(x.1.len()));
 
     for (cat, items) in &sorted_cats {
         let pct = items.len() as f64 / total * 100.0;
@@ -1492,8 +1500,8 @@ pub async fn get_org_mr_dashboard(client: &GitLabClient, group_ids: &[&str]) -> 
             "**Org MR Dashboard** ({} groups, {total_open} open)\n",
             all_stats.len()
         ),
-        format!("| Group | Open | Drafts | Stale (>7d) | No reviewer | Avg age |"),
-        format!("|-------|------|--------|-------------|-------------|---------|"),
+        "| Group | Open | Drafts | Stale (>7d) | No reviewer | Avg age |".to_string(),
+        "|-------|------|--------|-------------|-------------|---------|".to_string(),
     ];
 
     for gs in &all_stats {
@@ -1555,10 +1563,10 @@ pub async fn merge_mr(
     if let Some(r) = should_remove_source_branch {
         body["should_remove_source_branch"] = serde_json::Value::Bool(r);
     }
-    if let Some(msg) = merge_commit_message {
-        if !msg.is_empty() {
-            body["merge_commit_message"] = serde_json::Value::String(msg.to_string());
-        }
+    if let Some(msg) = merge_commit_message
+        && !msg.is_empty()
+    {
+        body["merge_commit_message"] = serde_json::Value::String(msg.to_string());
     }
 
     // GitLab's merge endpoint fails with well-defined status codes; translate the
@@ -1651,6 +1659,10 @@ pub async fn close_mr(client: &GitLabClient, project_id: &str, mr_iid: u64) -> R
 
 /// Update a merge request's title, description, labels, or target branch.
 /// Only the fields you pass (non-empty) are changed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn update_merge_request(
     client: &GitLabClient,
     project_id: &str,
@@ -2135,7 +2147,7 @@ pub(crate) fn render_get_review_load(
 
     let total: u32 = reviewer_counts.values().sum();
     let mut entries: Vec<(String, u32)> = reviewer_counts.into_iter().collect();
-    entries.sort_by(|a, b| b.1.cmp(&a.1));
+    entries.sort_by_key(|x| std::cmp::Reverse(x.1));
 
     let scope = if !group_id.is_empty() {
         group_id
@@ -2282,22 +2294,22 @@ pub async fn get_mr_size_trend(
                 let detail: std::result::Result<Value, _> =
                     client.get(&path, &[("access_raw_diffs", "true")]).await;
 
-                if let Ok(d) = detail {
-                    if let Some(files) = d["changes"].as_array() {
-                        let file_count = files.len();
-                        let mut loc = 0usize;
-                        for f in files {
-                            let diff = f["diff"].as_str().unwrap_or("");
-                            for line in diff.lines() {
-                                if (line.starts_with('+') && !line.starts_with("+++"))
-                                    || (line.starts_with('-') && !line.starts_with("---"))
-                                {
-                                    loc += 1;
-                                }
+                if let Ok(d) = detail
+                    && let Some(files) = d["changes"].as_array()
+                {
+                    let file_count = files.len();
+                    let mut loc = 0usize;
+                    for f in files {
+                        let diff = f["diff"].as_str().unwrap_or("");
+                        for line in diff.lines() {
+                            if (line.starts_with('+') && !line.starts_with("+++"))
+                                || (line.starts_with('-') && !line.starts_with("---"))
+                            {
+                                loc += 1;
                             }
                         }
-                        return Some((merged_dt.with_timezone(&chrono::Utc), file_count, loc));
                     }
+                    return Some((merged_dt.with_timezone(&chrono::Utc), file_count, loc));
                 }
                 None
             })

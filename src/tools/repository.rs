@@ -168,7 +168,7 @@ async fn search_code_group(
         return Ok((lines.join("\n"), 0));
     }
 
-    hits.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    hits.sort_by_key(|x| std::cmp::Reverse(x.1.len()));
     for (path, found) in &hits {
         lines.push(format!("### {path} ({} matches)", found.len()));
         for r in found.iter().take(10) {
@@ -281,7 +281,7 @@ async fn search_code_once(
         return Ok((format!("No results for '{query}' in {project_id}."), 0));
     }
 
-    let lines = vec![render_search_hits(query, project_id, &results)];
+    let lines = [render_search_hits(query, project_id, &results)];
 
     let n = results.len();
     Ok((lines.join("\n"), n))
@@ -721,6 +721,10 @@ fn split_commit_message(msg: &str) -> (String, Option<String>) {
 
 /// Create or update a file in a GitLab repository.
 /// Always creates a new branch — never writes to main/master directly.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tool entry point: one argument per MCP parameter"
+)]
 pub async fn update_file(
     client: &GitLabClient,
     project_id: &str,
@@ -1191,8 +1195,8 @@ pub(crate) fn render_get_contributors(project_id: &str, contributors: Vec<Value>
     let mut lines = vec![
         format!("**{project_id} — {} contributors**", contributors.len()),
         format!("**Total:** {total_commits} commits\n"),
-        format!("| Contributor | Commits | % |"),
-        format!("|------------|---------|---|"),
+        "| Contributor | Commits | % |".to_string(),
+        "|------------|---------|---|".to_string(),
     ];
 
     for c in contributors.iter().take(20) {
@@ -1449,22 +1453,22 @@ pub async fn get_project_stats(client: &GitLabClient, project_id: &str) -> Resul
     ];
 
     // Languages from GitLab API
-    if let Some(obj) = langs.as_object() {
-        if !obj.is_empty() {
-            let mut lang_entries: Vec<(&String, f64)> = obj
-                .iter()
-                .filter_map(|(k, v)| v.as_f64().map(|pct| (k, pct)))
-                .collect();
-            lang_entries.sort_by(|a, b| b.1.total_cmp(&a.1));
+    if let Some(obj) = langs.as_object()
+        && !obj.is_empty()
+    {
+        let mut lang_entries: Vec<(&String, f64)> = obj
+            .iter()
+            .filter_map(|(k, v)| v.as_f64().map(|pct| (k, pct)))
+            .collect();
+        lang_entries.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-            let lang_str: String = lang_entries
-                .iter()
-                .map(|(lang, pct)| format!("{} {:.1}%", lang, pct))
-                .collect::<Vec<_>>()
-                .join(", ");
+        let lang_str: String = lang_entries
+            .iter()
+            .map(|(lang, pct)| format!("{} {:.1}%", lang, pct))
+            .collect::<Vec<_>>()
+            .join(", ");
 
-            out.push(format!("\n### Languages\n{}", lang_str));
-        }
+        out.push(format!("\n### Languages\n{}", lang_str));
     }
 
     // Source files by language (from tree analysis)
@@ -1559,8 +1563,8 @@ pub(crate) fn render_get_deploy_frequency(
 
     let mut lines = vec![
         format!("**Deploy Frequency: {project_id}** (last {days}d)\n"),
-        format!("| Metric | Value |"),
-        format!("|--------|-------|"),
+        "| Metric | Value |".to_string(),
+        "|--------|-------|".to_string(),
         format!("| Total deploys | {} |", total),
         format!("| Per day | {:.1} |", freq),
     ];

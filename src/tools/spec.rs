@@ -319,10 +319,10 @@ pub(crate) fn harvest_path_literals(content: &str) -> Vec<(String, u64)> {
             {
                 continue;
             }
-            if let Some(m) = cap.get(1) {
-                if let Some(norm) = normalize_code_path(m.as_str()) {
-                    emit(norm, lineno, &mut out, &mut seen);
-                }
+            if let Some(m) = cap.get(1)
+                && let Some(norm) = normalize_code_path(m.as_str())
+            {
+                emit(norm, lineno, &mut out, &mut seen);
             }
         }
     }
@@ -388,19 +388,19 @@ pub(crate) fn parse_spec(spec: &str) -> ParsedSpec {
         // split by <br> or newlines (e.g. v2/v3 variants of the same endpoint).
         for cell in &cells[1..] {
             for fragment in cell.split("<br").flat_map(|f| f.split('\n')) {
-                if let Some(path) = normalize_path(fragment) {
-                    if seen.insert(path.clone()) {
-                        routes.push(DocRoute {
-                            label: label.clone(),
-                            query: route_search_query(&path),
-                            path,
-                            status: if deprecated {
-                                DocStatus::Deprecated
-                            } else {
-                                DocStatus::Active
-                            },
-                        });
-                    }
+                if let Some(path) = normalize_path(fragment)
+                    && seen.insert(path.clone())
+                {
+                    routes.push(DocRoute {
+                        label: label.clone(),
+                        query: route_search_query(&path),
+                        path,
+                        status: if deprecated {
+                            DocStatus::Deprecated
+                        } else {
+                            DocStatus::Active
+                        },
+                    });
                 }
             }
         }
@@ -890,12 +890,11 @@ async fn harvest_via_search(
             let line = r["startline"].as_u64().unwrap_or(0);
             let data = r["data"].as_str().unwrap_or("");
             for cap in LITERAL_PATH_RE.captures_iter(data) {
-                if let Some(m) = cap.get(1) {
-                    if let Some(norm) = normalize_code_path(m.as_str()) {
-                        if seen.insert(norm.clone()) {
-                            out.push((norm, line, file.clone()));
-                        }
-                    }
+                if let Some(m) = cap.get(1)
+                    && let Some(norm) = normalize_code_path(m.as_str())
+                    && seen.insert(norm.clone())
+                {
+                    out.push((norm, line, file.clone()));
                 }
             }
         }
