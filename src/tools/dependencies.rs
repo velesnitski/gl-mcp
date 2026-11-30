@@ -1068,6 +1068,22 @@ pub(crate) struct Audit {
     pub warnings: String,
 }
 
+/// Platform pseudo-repositories: findings about the GitLab instance and its
+/// runners, named "<kind> (<detail>)". One definition for writer and reader.
+pub(crate) const PLATFORM_INSTANCE: &str = "GitLab instance";
+pub(crate) const PLATFORM_RUNNERS: &str = "GitLab runners";
+
+pub(crate) fn platform_repo(kind: &str, detail: impl std::fmt::Display) -> String {
+    format!("{kind} ({detail})")
+}
+
+/// The platform kind a repository name stands for, if it is a pseudo-repository.
+pub(crate) fn platform_kind(repo: &str) -> Option<&'static str> {
+    [PLATFORM_INSTANCE, PLATFORM_RUNNERS]
+        .into_iter()
+        .find(|k| repo.strip_prefix(k).is_some_and(|rest| rest.starts_with(" (")))
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct PlatformChecked {
     pub instance: bool,
@@ -1331,7 +1347,7 @@ async fn collect_infra(client: &GitLabClient, scans: &[RepoScan]) -> Result<(Vec
         platform.instance = !version.is_empty();
         if let Some(verdict) = infra::verdict(gl, &version, today, true) {
             out.push(infra::InfraFinding {
-                repo: format!("GitLab instance ({host})"),
+                repo: platform_repo(PLATFORM_INSTANCE, &host),
                 files: Vec::new(),
                 product: "gitlab".into(),
                 version: version.clone(),
@@ -1363,7 +1379,7 @@ async fn collect_infra(client: &GitLabClient, scans: &[RepoScan]) -> Result<(Vec
                 let shown: Vec<&str> = names.iter().take(4).map(String::as_str).collect();
                 let more = if names.len() > 4 { format!(" +{} more", names.len() - 4) } else { String::new() };
                 out.push(infra::InfraFinding {
-                    repo: format!("GitLab runners ({})", names.len()),
+                    repo: platform_repo(PLATFORM_RUNNERS, names.len()),
                     files: Vec::new(),
                     product: "gitlab-runner".into(),
                     version: cycle,

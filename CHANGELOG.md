@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-11-30
+
+### Added
+
+- Snapshots carry `urgent_new` (new critical/high, or new live credentials;
+  `null` on a baseline), so alert gates need not parse the subject (ADR 083
+  addendum).
+
+### Changed
+
+- Retirement of never-rescanned repositories is one function with a typed
+  reason, logs what it keeps on a failed lookup, and has an offline test;
+  platform entry names have a single definition.
+
 ## [2.13.0] - 2026-11-30
 
 ### Fixed

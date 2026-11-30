@@ -55,3 +55,16 @@ the end of life. The sentence was then false, and readers rightly disputed it.
   cached call per ancestor group); usually a handful.
 - A partly backported cycle no longer counts toward critical/high totals; it
   remains listed with its upgrade target.
+
+## Addendum (v2.14.0)
+
+- Retirement reasons are a `Retired` enum; the lookup and pruning live in one
+  function, `drop_retired`, which logs every repository it keeps because its
+  state could not be read. Covered by an offline fake-GitLab test.
+- Platform pseudo-repository names have one definition (`platform_repo`,
+  `platform_kind`) shared by the code that writes them and the code that reads
+  them back.
+- Snapshots carry `urgent_new`: the count of new critical/high findings (new
+  live credentials for the CI snapshot), `null` on a baseline run, computed by
+  the same function as the subject. Mid-week gates read the number instead of
+  parsing the subject; a missing or malformed field must read as "send".

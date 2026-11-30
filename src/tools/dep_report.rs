@@ -62,6 +62,10 @@ pub(crate) struct Snapshot {
     pub items: Vec<Item>,
     /// Email subject line, so the sender needs no logic of its own.
     pub subject: String,
+    /// New urgent findings since the previous snapshot; `None` on a baseline run.
+    /// The machine-readable form of the subject's change, for mid-week gates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub urgent_new: Option<usize>,
 }
 
 fn severity_from_label(label: &str) -> VulnSeverity {
@@ -401,20 +405,24 @@ fn is_urgent(i: &Item) -> bool {
     i.runtime && i.sev() <= VulnSeverity::High
 }
 
+impl Diff {
+    /// New urgent findings (including newly disclosed advisories on known ones);
+    /// `None` when this run is the baseline. One count for subject and gate alike.
+    pub(crate) fn urgent_new(&self) -> Option<usize> {
+        (!self.baseline).then(|| {
+            self.new.iter().filter(|i| is_urgent(i)).count()
+                + self.new_advisories.iter().filter(|(i, _)| is_urgent(i)).count()
+        })
+    }
+}
+
 /// The subject line: the change first, then the standing total.
 pub(crate) fn subject(scope_name: &str, d: &Diff) -> String {
     let urgent_open = d.open.iter().filter(|i| is_urgent(i)).count();
-    let urgent_new = d.new.iter().filter(|i| is_urgent(i)).count()
-        + d.new_advisories
-            .iter()
-            .filter(|(i, _)| is_urgent(i))
-            .count();
-    let change = if d.baseline {
-        "baseline".to_string()
-    } else if urgent_new > 0 {
-        format!("{urgent_new} new critical/high")
-    } else {
-        "nothing new critical/high".to_string()
+    let change = match d.urgent_new() {
+        None => "baseline".to_string(),
+        Some(0) => "nothing new critical/high".to_string(),
+        Some(n) => format!("{n} new critical/high"),
     };
     let fixed = if d.fixed.is_empty() {
         String::new()
@@ -426,16 +434,19 @@ pub(crate) fn subject(scope_name: &str, d: &Diff) -> String {
     )
 }
 
+/// New live CI credentials; `None` on a baseline run. A newly disclosed advisory
+/// does not apply to a literal, so only new items count.
+fn ci_new_live(d: &Diff) -> Option<usize> {
+    (!d.baseline).then(|| d.new.iter().filter(|i| is_urgent(i)).count())
+}
+
 /// Subject of the CI-literal email. Same three forms as the dependency subject
 /// ("baseline", "N new live", "nothing new live"), so a mid-week gate can read it.
 pub(crate) fn ci_subject(scope_name: &str, d: &Diff, live_distinct: usize, unmasked: usize) -> String {
-    let new_live = d.new.iter().filter(|i| is_urgent(i)).count();
-    let change = if d.baseline {
-        "baseline".to_string()
-    } else if new_live > 0 {
-        format!("{new_live} new live")
-    } else {
-        "nothing new live".to_string()
+    let change = match ci_new_live(d) {
+        None => "baseline".to_string(),
+        Some(0) => "nothing new live".to_string(),
+        Some(n) => format!("{n} new live"),
     };
     let removed = if d.fixed.is_empty() {
         String::new()
@@ -1074,69 +1085,105 @@ fn dependency_previous(json: Option<&str>) -> Option<Snapshot> {
     })
 }
 
-/// Why a repository from last week's snapshot will never be rescanned, if GitLab
-/// confirms it (ADR 083): the audit lists only active projects, so without this the
-/// diff would carry such a repository's findings as open in every email. `project`
-/// is `None` on a 404; `archived_group` says whether an ancestor group is archived.
-pub(crate) fn retire_reason(repo: &str, project: Option<&serde_json::Value>, archived_group: bool) -> Option<&'static str> {
-    let Some(p) = project else { return Some("deleted") };
-    if p["archived"].as_bool() == Some(true) || archived_group {
-        return Some("archived");
+/// Why a repository from last week's snapshot will never be rescanned (ADR 083).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retired {
+    /// The project, or an ancestor group, is archived: the audit lists only active projects.
+    Archived,
+    /// The old path redirects to a project now scanned under its new path.
+    Moved,
+    /// GitLab answers 404.
+    Deleted,
+}
+
+impl std::fmt::Display for Retired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Retired::Archived => "archived",
+            Retired::Moved => "moved",
+            Retired::Deleted => "deleted",
+        })
     }
-    // An old path redirects to a moved project, which is scanned under its new path.
+}
+
+/// The retirement GitLab confirms for `repo`, if any. `project` is `None` on a 404;
+/// `archived_group` says whether an ancestor group is archived. Anything short of
+/// confirmation (e.g. an answer without the expected fields) keeps the repository.
+pub(crate) fn retire_reason(repo: &str, project: Option<&serde_json::Value>, archived_group: bool) -> Option<Retired> {
+    let Some(p) = project else { return Some(Retired::Deleted) };
+    if p["archived"].as_bool() == Some(true) || archived_group {
+        return Some(Retired::Archived);
+    }
     match p["path_with_namespace"].as_str() {
-        Some(now) if now != repo => Some("moved"),
+        Some(now) if now != repo => Some(Retired::Moved),
         _ => None,
     }
 }
 
-/// A platform pseudo-repository from an earlier snapshot that this run's platform
-/// check covers, so it is judged fixed when no longer reported.
+/// A platform entry from an earlier snapshot that this run's platform check
+/// covers, whatever its name was then (an old host, another runner count), so it
+/// is judged fixed when no longer reported instead of carrying forever.
 pub(crate) fn platform_rescanned(repo: &str, checked: super::dependencies::PlatformChecked) -> bool {
-    (checked.instance && repo.starts_with("GitLab instance (")) || (checked.runners && repo.starts_with("GitLab runners ("))
+    use super::dependencies::{platform_kind, PLATFORM_INSTANCE, PLATFORM_RUNNERS};
+    match platform_kind(repo) {
+        Some(PLATFORM_INSTANCE) => checked.instance,
+        Some(PLATFORM_RUNNERS) => checked.runners,
+        _ => false,
+    }
 }
 
-/// Repositories in last week's snapshots that were not scanned this run and that
+/// Drop from last week's snapshots every repository not scanned this run that
 /// GitLab confirms archived, moved or deleted. Any other answer (an outage, a
-/// permission error) keeps the repository: findings are never dropped on a guess.
-/// Pseudo-repositories ("GitLab instance (host)") are never looked up.
-async fn retired_repos(
+/// permission error) keeps it: findings are never dropped on a guess. Platform
+/// pseudo-repositories are never looked up. Returns what was dropped, and why.
+async fn drop_retired(
     client: &crate::client::GitLabClient,
-    previous: &[&Snapshot],
+    snapshots: &mut [&mut Snapshot],
     scanned: &BTreeSet<String>,
-) -> BTreeMap<String, &'static str> {
-    let candidates: BTreeSet<&str> = previous
+) -> BTreeMap<String, Retired> {
+    let candidates: BTreeSet<String> = snapshots
         .iter()
-        .flat_map(|s| s.items.iter().map(|i| i.repo.as_str()))
-        .filter(|r| r.contains('/') && !r.contains(' ') && !scanned.contains(*r))
+        .flat_map(|s| s.items.iter().map(|i| &i.repo))
+        .filter(|r| r.contains('/') && super::dependencies::platform_kind(r).is_none() && !scanned.contains(*r))
+        .cloned()
         .collect();
     let mut groups: BTreeMap<String, bool> = BTreeMap::new();
-    let mut out = BTreeMap::new();
+    let mut retired = BTreeMap::new();
     for repo in candidates {
-        let enc = urlencoding::encode(repo);
-        let project = match client.get::<serde_json::Value>(&format!("/projects/{enc}"), &[]).await {
+        let project = match client.get::<serde_json::Value>(&format!("/projects/{}", urlencoding::encode(&repo)), &[]).await {
             Ok(v) => Some(v),
-            Err(crate::error::Error::GitLab { status, .. }) if status.as_u16() == 404 => None,
-            Err(_) => continue,
+            Err(crate::error::Error::GitLab { status, .. }) if status == reqwest::StatusCode::NOT_FOUND => None,
+            Err(e) => {
+                tracing::warn!("previous snapshot: kept {repo}, state unknown ({e})");
+                continue;
+            }
         };
         let mut archived_group = false;
         if project.is_some() {
             let parts: Vec<&str> = repo.split('/').collect();
             for n in 1..parts.len() {
-                let g = parts[..n].join("/");
-                if !groups.contains_key(&g) {
-                    let path = format!("/groups/{}", urlencoding::encode(&g));
-                    let archived = client.get::<serde_json::Value>(&path, &[]).await.ok().and_then(|v| v["archived"].as_bool()) == Some(true);
-                    groups.insert(g.clone(), archived);
-                }
-                archived_group |= groups[&g];
+                let group = parts[..n].join("/");
+                let archived = match groups.get(&group) {
+                    Some(&a) => a,
+                    None => {
+                        let path = format!("/groups/{}", urlencoding::encode(&group));
+                        let a = client.get::<serde_json::Value>(&path, &[]).await.is_ok_and(|v| v["archived"].as_bool() == Some(true));
+                        groups.insert(group, a);
+                        a
+                    }
+                };
+                archived_group |= archived;
             }
         }
-        if let Some(why) = retire_reason(repo, project.as_ref(), archived_group) {
-            out.insert(repo.to_string(), why);
+        if let Some(why) = retire_reason(&repo, project.as_ref(), archived_group) {
+            tracing::info!("previous snapshot: dropped {repo} ({why})");
+            retired.insert(repo, why);
         }
     }
-    out
+    for s in snapshots.iter_mut() {
+        s.items.retain(|i| !retired.contains_key(&i.repo));
+    }
+    retired
 }
 
 /// The weekly run: audit the group, diff against the previous snapshot (raw JSON,
@@ -1156,21 +1203,12 @@ pub async fn weekly_report(
     let mut scanned: BTreeSet<String> = audit.scans.iter().map(|s| s.path.clone()).collect();
     // The platform answers every run, so its findings can always be judged fixed.
     scanned.extend(audit.infra.iter().filter(|f| f.files.is_empty()).map(|f| f.repo.clone()));
-    // So are last week's platform entries, whatever their name was then (an old
-    // host, another runner count): if the platform answered, they are judged now.
     if let Some(p) = &previous {
         scanned.extend(p.items.iter().map(|i| &i.repo).filter(|r| platform_rescanned(r, audit.platform)).cloned());
     }
-    // Archived, moved or deleted repositories are never rescanned: drop them from
-    // last week's snapshots so their findings stop, rather than carry forever.
-    let prev_refs: Vec<&Snapshot> = previous.iter().chain(ci_previous.iter()).collect();
-    let retired = retired_repos(client, &prev_refs, &scanned).await;
-    for (repo, why) in &retired {
-        tracing::info!("previous snapshot: dropped {repo} ({why})");
-    }
-    for p in previous.iter_mut().chain(ci_previous.iter_mut()) {
-        p.items.retain(|i| !retired.contains_key(&i.repo));
-    }
+    // Never-rescanned repositories would otherwise carry forever (ADR 083).
+    let mut prev: Vec<&mut Snapshot> = previous.iter_mut().chain(ci_previous.iter_mut()).collect();
+    drop_retired(client, &mut prev, &scanned).await;
     let mut items = items_from(&audit.findings, today);
     items.extend(items_from_infra(&audit.infra, today));
     let ci_scanned: BTreeSet<String> = audit.scans.iter().map(|s| s.path.clone()).collect();
@@ -1198,6 +1236,7 @@ pub async fn weekly_report(
         scope: audit.scope.clone(),
         scanned: scanned.into_iter().collect(),
         subject: subject(&audit.name, &d),
+        urgent_new: d.urgent_new(),
         items: d.open,
     };
     let ci_body = render_ci_email(&meta, &cd);
@@ -1207,6 +1246,7 @@ pub async fn weekly_report(
         scope: audit.scope.clone(),
         scanned: ci_scanned.into_iter().collect(),
         subject: ci_subject(&audit.name, &cd, meta.ci_credentials.iter().filter(|c| c.live).count(), meta.ci_variables.len()),
+        urgent_new: ci_new_live(&cd),
         items: cd.open,
     };
     let to_json = |s: &Snapshot| {
@@ -1271,6 +1311,7 @@ mod tests {
             scanned: items.iter().map(|i| i.repo.clone()).collect(),
             items,
             subject: String::new(),
+            urgent_new: None,
         }
     }
 
@@ -1311,12 +1352,95 @@ mod tests {
     #[test]
     fn retired_repos_need_gitlab_to_confirm() {
         let p = |path: &str, archived: bool| serde_json::json!({"path_with_namespace": path, "archived": archived});
-        assert_eq!(retire_reason("acme/gone", None, false), Some("deleted"));
-        assert_eq!(retire_reason("acme/old", Some(&p("acme/old", true)), false), Some("archived"));
-        assert_eq!(retire_reason("acme/lib/x", Some(&p("acme/lib/x", false)), true), Some("archived"), "archived group");
-        assert_eq!(retire_reason("acme/a/svc", Some(&p("acme/b/svc", false)), false), Some("moved"));
+        assert_eq!(retire_reason("acme/gone", None, false), Some(Retired::Deleted));
+        assert_eq!(retire_reason("acme/old", Some(&p("acme/old", true)), false), Some(Retired::Archived));
+        assert_eq!(retire_reason("acme/lib/x", Some(&p("acme/lib/x", false)), true), Some(Retired::Archived), "archived group");
+        assert_eq!(retire_reason("acme/a/svc", Some(&p("acme/b/svc", false)), false), Some(Retired::Moved));
         assert_eq!(retire_reason("acme/svc", Some(&p("acme/svc", false)), false), None, "active: carried, not dropped");
         assert_eq!(retire_reason("acme/svc", Some(&serde_json::json!({})), false), None, "unreadable answer keeps it");
+    }
+
+    /// A one-thread fake GitLab: answers each request by path, 404 otherwise,
+    /// 500 for paths listed as failing. Offline; std only.
+    fn fake_gitlab(routes: Vec<(&'static str, serde_json::Value)>, failing: Vec<&'static str>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                // Drain the headers; GET requests carry no body.
+                let mut h = String::new();
+                while reader.read_line(&mut h).is_ok_and(|n| n > 2) {
+                    h.clear();
+                }
+                let path = line.split_whitespace().nth(1).unwrap_or("").split('?').next().unwrap_or("").to_string();
+                let (status, body) = if failing.iter().any(|f| path.ends_with(f)) {
+                    ("500 Internal Server Error", r#"{"message":"boom"}"#.to_string())
+                } else if let Some((_, v)) = routes.iter().find(|(r, _)| path.ends_with(r)) {
+                    ("200 OK", v.to_string())
+                } else {
+                    ("404 Not Found", r#"{"message":"404 Not Found"}"#.to_string())
+                };
+                let _ = write!(
+                    &stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn drop_retired_asks_gitlab_and_keeps_anything_unconfirmed() {
+        let proj = |path: &str, archived: bool| serde_json::json!({"path_with_namespace": path, "archived": archived});
+        let url = fake_gitlab(
+            vec![
+                ("/projects/acme%2Fold", proj("acme/old", true)),
+                ("/projects/acme%2Fa%2Fsvc", proj("acme/b/svc", false)),
+                ("/projects/acme%2Flib%2Fx", proj("acme/lib/x", false)),
+                ("/groups/acme%2Flib", serde_json::json!({"archived": true})),
+                ("/projects/acme%2Flive", proj("acme/live", false)),
+                ("/groups/acme", serde_json::json!({"archived": false})),
+            ],
+            vec!["/projects/acme%2Fflaky"],
+        );
+        let inst = crate::config::GitLabInstance { name: "t".into(), url, token: "t".into() };
+        let client = crate::client::GitLabClient::new(&inst).unwrap();
+        let repos = ["acme/old", "acme/a/svc", "acme/lib/x", "acme/gone", "acme/live", "acme/flaky", "acme/scanned", "GitLab runners (2)"];
+        let mut dep = snap("2026-01-05", repos.iter().map(|r| item(r, "pkg", "1.0.0", "HIGH", true, "2026-01-05")).collect());
+        let mut ci = snap("2026-01-05", vec![item("acme/old", "other", "1.0.0", "HIGH", true, "2026-01-05")]);
+        let dropped = drop_retired(&client, &mut [&mut dep, &mut ci], &scanned(&["acme/scanned"])).await;
+        let expect: BTreeMap<String, Retired> = [
+            ("acme/a/svc", Retired::Moved),
+            ("acme/gone", Retired::Deleted),
+            ("acme/lib/x", Retired::Archived),
+            ("acme/old", Retired::Archived),
+        ]
+        .into_iter()
+        .map(|(r, w)| (r.to_string(), w))
+        .collect();
+        assert_eq!(dropped, expect);
+        let left: Vec<&str> = dep.items.iter().map(|i| i.repo.as_str()).collect();
+        assert_eq!(left, ["acme/live", "acme/flaky", "acme/scanned", "GitLab runners (2)"], "active, unknown (500), scanned and platform entries stay");
+        assert!(ci.items.is_empty(), "every snapshot passed in is pruned");
+    }
+
+    #[test]
+    fn urgent_new_is_none_on_baseline_and_counts_new_advisories() {
+        let base = Diff { baseline: true, ..Default::default() };
+        assert_eq!(base.urgent_new(), None);
+        let d = Diff {
+            new: vec![item("acme/a", "p", "1", "HIGH", true, "2026-01-05"), item("acme/a", "q", "1", "LOW", true, "2026-01-05")],
+            new_advisories: vec![(item("acme/b", "r", "1", "CRITICAL", true, "2026-01-05"), vec!["X".into()])],
+            ..Default::default()
+        };
+        assert_eq!(d.urgent_new(), Some(2));
     }
 
     #[test]
