@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CI gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-  and `cargo audit` on lockfile changes and weekly. The toolchain is pinned in
+  and `cargo deny check` (advisories, licences, duplicate versions, sources;
+  policy in `deny.toml`) on dependency changes and weekly. The toolchain is pinned in
   `rust-toolchain.toml` (MSRV declared as `rust-version`); one mechanical
   `cargo fmt` commit (in `.git-blame-ignore-revs`) and all clippy warnings fixed,
   with no behaviour change (ADR 084).

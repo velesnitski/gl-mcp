@@ -1,0 +1,41 @@
+# Supply-chain policy (ADR 084): advisories, licences, duplicate versions, sources.
+# Run locally with `cargo deny check`; CI runs the same command.
+
+[graph]
+all-features = true
+
+[advisories]
+# Known vulnerabilities fail; unmaintained notices fail for direct dependencies.
+unmaintained = "workspace"
+ignore = [
+    # chrono: maintainer notice only, no vulnerability and no maintained drop-in
+    # replacement; used for calendar arithmetic on trusted dates. Revisit on any
+    # chrono advisory.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained notice; no vulnerability" },
+]
+
+[licenses]
+# Permissive licences only, compatible with this crate's MIT licence.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "BSL-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Duplicate versions are reported, not fatal: most come from transitive
+# dependencies we do not control. Wildcard version requirements are refused.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
