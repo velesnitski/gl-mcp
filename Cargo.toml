@@ -1,7 +1,9 @@
 [package]
 name = "gl-mcp"
-version = "2.14.0"
+version = "2.14.1"
 edition = "2024"
+# MSRV = the pinned toolchain in rust-toolchain.toml: the only version CI proves.
+rust-version = "1.99"
 description = "GitLab MCP server for Claude Code — 100 tools for projects, issues, MRs, CI/CD, code review, team analytics, and spec-drift auditing"
 license = "MIT"
 authors = ["Alex Velesnitski <velesnitski@gmail.com>"]

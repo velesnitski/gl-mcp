@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.14.1] - 2026-11-30
+
+### Security
+
+- url 2.5.8 → 2.5.9 (RUSTSEC-2026-0592: stack overflow in `Url::origin()` on
+  nested `blob:` URLs). Lockfile only. Found by the new audit gate.
+
+### Changed
+
+- CI gates: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  and `cargo audit` on lockfile changes and weekly. The toolchain is pinned in
+  `rust-toolchain.toml` (MSRV declared as `rust-version`); one mechanical
+  `cargo fmt` commit (in `.git-blame-ignore-revs`) and all clippy warnings fixed,
+  with no behaviour change (ADR 084).
+
 ## [2.14.0] - 2026-11-30
 
 ### Added

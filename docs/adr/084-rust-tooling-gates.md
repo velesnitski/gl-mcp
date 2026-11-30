@@ -29,3 +29,9 @@ checked by hand.
 - New advisories surface without a manual check.
 - Toolchain bumps are a deliberate one-line change, with lint fixes in the same
   commit.
+
+## Addendum
+
+The first audit run found RUSTSEC-2026-0592 (url); fixed in the same release.
+`chrono`'s "unmaintained" notice is a warning, not a failure: no maintained
+replacement is required for the date handling used here.

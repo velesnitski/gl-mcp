@@ -1,0 +1,24 @@
+name: Audit
+
+# RustSec advisories (ADR 084): on lockfile changes, and weekly so a new advisory
+# against an unchanged lockfile is still caught.
+on:
+  push:
+    branches: [main, dev]
+    paths: [Cargo.lock, Cargo.toml]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
