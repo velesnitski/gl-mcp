@@ -1,0 +1,560 @@
+//! dependencies: API calls (split from one file for size, ADR 085).
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) async fn scan_repo(
+    client: &GitLabClient,
+    path: &str,
+    internal_host: &str,
+) -> Result<RepoScan> {
+    let enc = urlencoding::encode(path);
+    let tree: Vec<Value> = match client
+        .get_all_pages(
+            &format!("/projects/{enc}/repository/tree"),
+            &[("recursive", "true"), ("per_page", "100")],
+            TREE_PAGES,
+        )
+        .await
+    {
+        Ok(t) => t,
+        // An empty project has no tree: nothing to audit, not a failed scan.
+        Err(Error::GitLab { status, .. }) if status == reqwest::StatusCode::NOT_FOUND => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    let blobs: Vec<String> = tree
+        .iter()
+        .filter(|e| e["type"].as_str() == Some("blob"))
+        .filter_map(|e| e["path"].as_str().map(str::to_string))
+        .collect();
+    let mut scan = RepoScan {
+        path: path.to_string(),
+        ..Default::default()
+    };
+    scan.variables = client
+        .get::<Vec<Value>>(
+            &format!("/projects/{enc}/variables"),
+            &[("per_page", "100")],
+        )
+        .await
+        .ok()
+        .map(|vars| {
+            vars.iter()
+                .filter_map(super::super::security::unmasked_secret)
+                .collect()
+        });
+    let mut infra_files: Vec<(String, infra::InfraKind)> = blobs
+        .iter()
+        .filter_map(|b| infra::infra_kind(b).map(|k| (b.clone(), k)))
+        .collect();
+    infra_files.sort_by_key(|(p, _)| (p.matches('/').count(), p.clone()));
+    if infra_files.len() > MAX_INFRA_FILES_PER_REPO {
+        scan.infra_capped = true;
+        infra_files.truncate(MAX_INFRA_FILES_PER_REPO);
+    }
+    for (file, kind) in &infra_files {
+        let Ok(text) = client
+            .get_text(
+                &format!(
+                    "/projects/{enc}/repository/files/{}/raw",
+                    urlencoding::encode(file)
+                ),
+                &[("ref", "HEAD")],
+            )
+            .await
+        else {
+            continue;
+        };
+        scan.infra_files += 1;
+        if super::super::ci_exposure::is_ci_file(file) {
+            scan.ci_files += 1;
+            scan.ci_exposure.extend(
+                super::super::ci_exposure::find_secrets(file, &text)
+                    .into_iter()
+                    .filter(|h| h.not_reported().is_none()),
+            );
+        }
+        let images = match kind {
+            infra::InfraKind::Dockerfile => infra::dockerfile_images(&text),
+            infra::InfraKind::Yaml => infra::yaml_images(&text),
+            infra::InfraKind::Terraform => {
+                scan.infra_refs.extend(
+                    infra::terraform_versions(&text)
+                        .into_iter()
+                        .map(|r| (file.clone(), r)),
+                );
+                Vec::new()
+            }
+        };
+        for image in images {
+            match infra::parse_image(&image, internal_host) {
+                infra::ImageRef::Versioned(refs) => scan
+                    .infra_refs
+                    .extend(refs.into_iter().map(|r| (file.clone(), r))),
+                infra::ImageRef::Unpinned(i) => scan.unpinned_images.push((file.clone(), i)),
+                infra::ImageRef::Internal => scan.internal_images += 1,
+                infra::ImageRef::Unknown => {}
+            }
+        }
+    }
+    // CI files the infrastructure pass did not read (included files under ci/ or
+    // .gitlab/, or a root file beyond its cap): read for secrets only.
+    let read: BTreeSet<&str> = infra_files.iter().map(|(p, _)| p.as_str()).collect();
+    for file in blobs
+        .iter()
+        .filter(|b| super::super::ci_exposure::is_ci_file(b) && !read.contains(b.as_str()))
+        .take(MAX_CI_FILES_PER_REPO.saturating_sub(scan.ci_files))
+    {
+        if let Ok(text) = client
+            .get_text(
+                &format!(
+                    "/projects/{enc}/repository/files/{}/raw",
+                    urlencoding::encode(file)
+                ),
+                &[("ref", "HEAD")],
+            )
+            .await
+        {
+            scan.ci_files += 1;
+            scan.ci_exposure.extend(
+                super::super::ci_exposure::find_secrets(file, &text)
+                    .into_iter()
+                    .filter(|h| h.not_reported().is_none()),
+            );
+        }
+    }
+    let mut found = select_lockfiles(&blobs);
+    if found.len() > MAX_LOCKFILES_PER_REPO {
+        scan.capped = true;
+        found.truncate(MAX_LOCKFILES_PER_REPO);
+    }
+    for (file, kind) in found {
+        if kind == LockKind::PodfileLock {
+            scan.unsupported.push(file);
+            continue;
+        }
+        let text = client
+            .get_text(
+                &format!(
+                    "/projects/{enc}/repository/files/{}/raw",
+                    urlencoding::encode(&file)
+                ),
+                &[("ref", "HEAD")],
+            )
+            .await?;
+        let parsed = parse_lockfile(kind, &text, internal_host);
+        // npm roles by reachability; yarn and package-lock v1 keep their roots in the
+        // package.json beside them.
+        let roles = if matches!(
+            kind,
+            LockKind::PackageLock | LockKind::YarnLock | LockKind::PnpmLock
+        ) {
+            let needs_manifest = kind == LockKind::YarnLock
+                || (kind == LockKind::PackageLock && !text.contains("\"packages\""));
+            let manifest = if needs_manifest {
+                let dir = file
+                    .rsplit_once('/')
+                    .map_or(String::new(), |(d, _)| format!("{d}/"));
+                client
+                    .get_text(
+                        &format!(
+                            "/projects/{enc}/repository/files/{}/raw",
+                            urlencoding::encode(&format!("{dir}package.json"))
+                        ),
+                        &[("ref", "HEAD")],
+                    )
+                    .await
+                    .ok()
+            } else {
+                None
+            };
+            npm_roles(kind, &text, manifest.as_deref())
+        } else {
+            None
+        };
+        if kind == LockKind::GradleCatalog {
+            scan.declared_only.push(file.clone());
+        }
+        scan.internal_skipped += parsed.internal_skipped;
+        scan.unversioned += parsed.unversioned;
+        scan.lockfiles.push((file.clone(), parsed.deps.len()));
+        for (d, dev) in parsed.deps.into_iter().zip(parsed.dev) {
+            let role = roles.as_ref().and_then(|r| r.get(&d.name).copied());
+            scan.dep_lockfile.push(file.clone());
+            scan.dep_dev.push(role.map_or(dev, |r| r == Role::Dev));
+            scan.dep_build.push(role == Some(Role::Build));
+            scan.deps.push(d);
+        }
+    }
+    Ok(scan)
+}
+
+/// The projects to audit: (paths, total in scope, scope label, short name). Shared by
+/// the dependency and CI security audits so both accept the same group syntax.
+pub(crate) async fn resolve_targets(
+    client: &GitLabClient,
+    project_id: &str,
+    group_path: &str,
+    max_projects: usize,
+) -> Result<(Vec<String>, usize, String, String)> {
+    Ok(if !group_path.is_empty() {
+        // Several groups may be given, comma-separated: one instance, one report.
+        // `*` is every top-level group the token can see; `-name` excludes one.
+        let spec = GroupSpec::parse(group_path);
+        let groups: Vec<String> = if spec.all {
+            let top: Vec<Value> = client
+                .get_all_pages(
+                    "/groups",
+                    &[
+                        ("top_level_only", "true"),
+                        ("all_available", "true"),
+                        ("order_by", "path"),
+                    ],
+                    10,
+                )
+                .await?;
+            spec.select(
+                top.iter()
+                    .filter_map(|g| g["full_path"].as_str().map(str::to_string)),
+            )
+        } else {
+            spec.select(std::iter::empty())
+        };
+        if groups.is_empty() {
+            return Err(Error::user_input(format!(
+                "no group to audit in `{group_path}`."
+            )));
+        }
+        let mut projects: Vec<Value> = Vec::new();
+        for g in &groups {
+            let mut page: Vec<Value> = client
+                .get_all_pages(
+                    &format!("/groups/{}/projects", urlencoding::encode(g.as_str())),
+                    &[
+                        ("include_subgroups", "true"),
+                        ("archived", "false"),
+                        ("order_by", "last_activity_at"),
+                        ("sort", "desc"),
+                    ],
+                    10,
+                )
+                .await?;
+            projects.append(&mut page);
+        }
+        projects.sort_by(|a, b| {
+            b["last_activity_at"]
+                .as_str()
+                .cmp(&a["last_activity_at"].as_str())
+        });
+        let mut seen = BTreeSet::new();
+        projects.retain(|p| seen.insert(p["id"].as_u64()));
+        let total = projects.len();
+        let targets: Vec<String> = projects
+            .iter()
+            .take(max_projects)
+            .filter_map(|p| p["path_with_namespace"].as_str().map(str::to_string))
+            .collect();
+        let (label, name) = spec.label(&groups, &client.host());
+        (targets, total, label, name)
+    } else if !project_id.is_empty() {
+        (
+            vec![project_id.to_string()],
+            1,
+            format!("project `{project_id}`"),
+            project_id.to_string(),
+        )
+    } else {
+        return Err(Error::user_input(
+            "pass project_id (one repo) or group_path (a whole group).",
+        ));
+    })
+}
+
+pub(crate) async fn collect_audit(
+    client: &GitLabClient,
+    project_id: &str,
+    group_path: &str,
+    max_projects: usize,
+) -> Result<Audit> {
+    let (targets, total_repos, scope, name) =
+        resolve_targets(client, project_id, group_path, max_projects).await?;
+
+    let internal_host = client.host();
+    let mut fan = FanOut::default();
+    let mut scans: Vec<RepoScan> = Vec::new();
+    for chunk in targets.chunks(6) {
+        let results = join_all(chunk.iter().map(|p| scan_repo(client, p, &internal_host))).await;
+        scans.extend(results.into_iter().filter_map(|r| fan.take(r)));
+    }
+    let warning = fan.finish("repository scans")?.unwrap_or_default();
+
+    // Each distinct dependency is queried once, however many repos pin it.
+    let unique: Vec<Dep> = scans
+        .iter()
+        .flat_map(|s| s.deps.iter().cloned())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let osv = Osv::from_env()?;
+    let ids_per_dep = if unique.is_empty() {
+        Vec::new()
+    } else {
+        osv.query_batch(&unique).await?
+    };
+
+    let ids: Vec<&String> = ids_per_dep
+        .iter()
+        .flatten()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut records: BTreeMap<String, Value> = BTreeMap::new();
+    let mut lookup = FanOut::default();
+    for chunk in ids.chunks(8) {
+        let fetched = join_all(chunk.iter().map(|id| osv.vuln(id))).await;
+        for (id, r) in chunk.iter().zip(fetched) {
+            if let Some(v) = lookup.take(r) {
+                records.insert((*id).clone(), v);
+            }
+        }
+    }
+    let lookup_warning = lookup.finish("advisory lookups")?.unwrap_or_default();
+
+    let mut findings: Vec<PackageFinding> = Vec::new();
+    for (dep, ids) in unique.iter().zip(&ids_per_dep) {
+        let advisories: Vec<Advisory> = ids
+            .iter()
+            .filter_map(|id| records.get(id))
+            .map(|v| advisory_for(v, dep))
+            .collect();
+        if advisories.is_empty() {
+            continue;
+        }
+        let mut locations = BTreeSet::new();
+        let mut runtime_repos = BTreeSet::new();
+        let mut build_repos = BTreeSet::new();
+        for s in &scans {
+            for (((d, f), dev), build) in s
+                .deps
+                .iter()
+                .zip(&s.dep_lockfile)
+                .zip(&s.dep_dev)
+                .zip(&s.dep_build)
+            {
+                if d == dep {
+                    locations.insert(format!("{}:{f}", s.path));
+                    if *build {
+                        build_repos.insert(s.path.clone());
+                    } else if !dev {
+                        runtime_repos.insert(s.path.clone());
+                    }
+                }
+            }
+        }
+        findings.push(PackageFinding {
+            dep: dep.clone(),
+            advisories: merge_advisories(advisories),
+            locations: locations.into_iter().collect(),
+            runtime: !runtime_repos.is_empty(),
+            runtime_repos,
+            build_repos,
+        });
+    }
+    let (infra, infra_warning, platform) = collect_infra(client, &scans).await?;
+    Ok(Audit {
+        scope,
+        name,
+        total_repos,
+        unique_deps: unique.len(),
+        scans,
+        findings,
+        infra,
+        platform,
+        warnings: format!("{warning}{lookup_warning}{infra_warning}"),
+    })
+}
+
+/// End-of-life findings for what the scans declared, plus the platform itself: the
+/// GitLab instance's version and, where the token may list them, its runners'.
+/// endoflife.date being unreachable is a warning, not a failed audit: the package
+/// findings stand on their own.
+pub(super) async fn collect_infra(
+    client: &GitLabClient,
+    scans: &[RepoScan],
+) -> Result<(Vec<infra::InfraFinding>, String, PlatformChecked)> {
+    let mut platform = PlatformChecked::default();
+    let today = chrono::Utc::now().date_naive();
+    let eol = infra::EndOfLife::from_env()?;
+    let mut products: BTreeSet<String> = scans
+        .iter()
+        .flat_map(|s| s.infra_refs.iter().map(|(_, r)| r.product.clone()))
+        .collect();
+    products.insert("gitlab".into());
+    let products: Vec<String> = products.into_iter().collect();
+    let mut cycles: BTreeMap<String, Vec<infra::Cycle>> = BTreeMap::new();
+    let mut failed = 0;
+    for chunk in products.chunks(8) {
+        let got = join_all(chunk.iter().map(|p| eol.cycles(p))).await;
+        for (p, r) in chunk.iter().zip(got) {
+            match r {
+                Ok(c) => {
+                    cycles.insert(p.clone(), c);
+                }
+                Err(_) => failed += 1,
+            }
+        }
+    }
+    let mut warning = String::new();
+    if failed > 0 {
+        warning = format!(
+            "*Warning: end-of-life data unavailable for {failed} of {} products (endoflife.date); infrastructure findings are incomplete.*\n\n",
+            products.len()
+        );
+    }
+    let mut out: Vec<infra::InfraFinding> = Vec::new();
+    for s in scans {
+        out.extend(infra::findings_for(
+            &s.path,
+            &s.infra_refs,
+            &s.unpinned_images,
+            &cycles,
+            today,
+        ));
+    }
+
+    // The platform: the GitLab instance this audit ran against.
+    let host = client.host();
+    if let (Ok(v), Some(gl)) = (
+        client.get::<Value>("/version", &[]).await,
+        cycles.get("gitlab"),
+    ) {
+        let version = v["version"]
+            .as_str()
+            .unwrap_or("")
+            .split('-')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        platform.instance = !version.is_empty();
+        if let Some(verdict) = infra::verdict(gl, &version, today, true) {
+            out.push(infra::InfraFinding {
+                repo: platform_repo(PLATFORM_INSTANCE, &host),
+                files: Vec::new(),
+                product: "gitlab".into(),
+                version: version.clone(),
+                what: format!("GitLab {version}"),
+                verdict,
+            });
+        }
+        // Runners: listing every runner needs an admin token; without one this is
+        // skipped. Grouped per release line: one finding names every runner on it.
+        if let Ok(runners) = client
+            .get_all_pages::<Value>("/runners/all", &[("per_page", "100")], 3)
+            .await
+        {
+            platform.runners = true;
+            let ids: Vec<u64> = runners
+                .iter()
+                .filter_map(|r| r["id"].as_u64())
+                .take(100)
+                .collect();
+            let paths: Vec<String> = ids.iter().map(|id| format!("/runners/{id}")).collect();
+            let details = join_all(paths.iter().map(|p| client.get::<Value>(p, &[]))).await;
+            let mut by_cycle: BTreeMap<String, (infra::Verdict, Vec<String>, BTreeSet<String>)> =
+                BTreeMap::new();
+            for d in details.into_iter().flatten() {
+                let rv = d["version"].as_str().unwrap_or("").to_string();
+                if rv.is_empty() || d["online"].as_bool() == Some(false) {
+                    continue;
+                }
+                let Some(verdict) = infra::verdict(gl, &rv, today, false) else {
+                    continue;
+                };
+                let cycle = infra::match_cycle(gl, &rv).map_or(rv.clone(), |c| c.cycle.clone());
+                let name = d["description"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("unnamed")
+                    .to_string();
+                let entry = by_cycle
+                    .entry(cycle)
+                    .or_insert_with(|| (verdict, Vec::new(), BTreeSet::new()));
+                entry.1.push(name);
+                entry.2.insert(rv);
+            }
+            for (cycle, (verdict, names, versions)) in by_cycle {
+                let shown: Vec<&str> = names.iter().take(4).map(String::as_str).collect();
+                let more = if names.len() > 4 {
+                    format!(" +{} more", names.len() - 4)
+                } else {
+                    String::new()
+                };
+                out.push(infra::InfraFinding {
+                    repo: platform_repo(PLATFORM_RUNNERS, names.len()),
+                    files: Vec::new(),
+                    product: "gitlab-runner".into(),
+                    version: cycle,
+                    what: format!(
+                        "{}{more} — {}",
+                        shown.join(", "),
+                        versions.into_iter().collect::<Vec<_>>().join(", ")
+                    ),
+                    verdict,
+                });
+            }
+        }
+    }
+    let rank = |s: &str| {
+        ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+            .iter()
+            .position(|x| *x == s)
+            .unwrap_or(9)
+    };
+    out.sort_by(|a, b| {
+        (rank(a.verdict.severity), &a.repo, &a.product).cmp(&(
+            rank(b.verdict.severity),
+            &b.repo,
+            &b.product,
+        ))
+    });
+    Ok((out, warning, platform))
+}
+
+/// Audit pinned dependencies across one project or a whole group.
+pub async fn audit_dependencies(
+    client: &GitLabClient,
+    project_id: &str,
+    group_path: &str,
+    max_projects: usize,
+    summary_only: bool,
+    min_severity: Option<&str>,
+) -> Result<String> {
+    let min_severity = parse_min_severity(min_severity)?;
+    let a = collect_audit(client, project_id, group_path, max_projects).await?;
+    let report = if summary_only {
+        render_dependency_summary(&a.scope, &a.scans, a.unique_deps, &a.findings)
+    } else {
+        render_dependency_audit(
+            &a.scope,
+            a.total_repos,
+            &a.scans,
+            a.unique_deps,
+            a.findings,
+            &a.infra,
+            min_severity,
+        )
+    };
+    Ok(format!("{}{report}", a.warnings))
+}
+
+/// Look up one advisory by id: CVE, GHSA, RUSTSEC, GO, PYSEC and other OSV ids.
+pub async fn get_vulnerability(id: &str) -> Result<String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(Error::user_input(
+            "pass an advisory id, e.g. CVE-2024-3094 or GHSA-…",
+        ));
+    }
+    let v = Osv::from_env()?.vuln(id).await?;
+    Ok(render_vulnerability(&v))
+}

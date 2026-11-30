@@ -50,3 +50,33 @@ fn no_control_characters_in_sources() {
         hits.join("\n")
     );
 }
+
+/// No Rust source file over 1000 lines (ADR 085): a file that size has more
+/// than one job. Split by role (fetch / logic / render, or one file per area).
+#[test]
+fn no_rust_file_over_a_thousand_lines() {
+    const MAX: usize = 1000;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for dir in ["src", "tests"] {
+        walk(&root.join(dir), &mut files);
+    }
+    let mut big: Vec<String> = files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "rs"))
+        .filter_map(|f| {
+            let n = std::fs::read_to_string(f).ok()?.lines().count();
+            (n > MAX).then(|| {
+                format!(
+                    "{} ({n} lines)",
+                    f.strip_prefix(root).unwrap_or(f).display()
+                )
+            })
+        })
+        .collect();
+    big.sort();
+    assert!(
+        big.is_empty(),
+        "split these files (max {MAX} lines): {big:?}"
+    );
+}

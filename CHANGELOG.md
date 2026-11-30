@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rust-toolchain.toml` (MSRV declared as `rust-version`); one mechanical
   `cargo fmt` commit (in `.git-blame-ignore-revs`) and all clippy warnings fixed,
   with no behaviour change (ADR 084).
+- No Rust file over 1000 lines: large modules became directories (`mod.rs` +
+  `fetch.rs` / `logic.rs` / `render.rs` + `tests.rs`), the server's tools one
+  `#[tool_router]` file per area combined into one router, parameters one file
+  per group. Pure move: public paths, tools (122) and behaviour unchanged; a
+  hygiene test keeps the limit (ADR 085).
 
 ## [2.14.0] - 2026-11-30
 

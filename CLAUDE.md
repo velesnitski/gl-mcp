@@ -17,8 +17,8 @@ src/
 ├── main.rs          # Entry point: stdio (default) or HTTP transport; `run`/`tools` → headless
 ├── headless.rs      # Headless mode (ADR 076): `gl-mcp run <tool> key=value…` via in-process MCP
 ├── lib.rs           # Library crate (for tests)
-├── server.rs        # rmcp tool registration, tool_call! + write_guard! macros
-├── params.rs        # All parameter structs (serde + schemars)
+├── server/          # rmcp tool registration: mod.rs (struct, macros, router), one #[tool_router] file per area
+├── params/          # All parameter structs (serde + schemars), one file per group of areas
 ├── config.rs        # Env var config (GITLAB_URL, GITLAB_TOKEN, etc.)
 ├── client.rs        # GitLab API HTTP client (reqwest, caching, retry, pagination)
 ├── resolver.rs      # Multi-instance resolution (domain auto-detect from URLs)
@@ -30,21 +30,28 @@ src/
     ├── mod.rs           # WRITE_TOOLS list, is_tool_enabled()
     ├── users.rs         # shared user resolution (hard/soft) + access-level parsing
     ├── docs.rs          # audit_readmes: org-wide README coverage/quality scan
-    ├── projects.rs      # list_projects, get_project, create/transfer/delete_project, list_members, list_branches, get_user, create/delete_branch
+    ├── projects/     # list_projects, get_project, create/transfer/delete_project, list_members, list_branches, get_user, create/delete_branch
     ├── issues.rs        # search/get/create/update_issue, add_note (group-scoped search)
-    ├── merge_requests.rs # list/get/create/update MRs, turnaround, dashboard, review depth, timeline, categories
-    ├── pipelines.rs     # list/get pipelines, get_job_log, retry/cancel, get_mr_pipelines
-    ├── commits.rs       # list_commits, diffs, file_content, user/team/group activity, compare_developers
-    ├── repository.rs    # search_code, tree, languages, tags, branches, environments, deploy_frequency, project_stats
-    ├── reports.rs       # HTML reports: dev, team, project (with auto-observations, print CSS)
-    ├── lint.rs          # validate_commit/mr/mr_changes, analyze_file/project, validate_project_commits
-    ├── dependencies.rs  # audit_dependencies / get_vulnerability: lockfile parsers, advisory merge, upgrade targets, OSV.dev
-    ├── ci_exposure.rs    # literal credentials in CI files (ADR 077): pure detector, never keeps a value
+    ├── merge_requests/ # list/get/create/update MRs, turnaround, dashboard, review depth, timeline, categories
+    ├── pipelines/    # list/get pipelines, get_job_log, retry/cancel, get_mr_pipelines
+    ├── commits/      # list_commits, diffs, file_content, user/team/group activity, compare_developers
+    ├── repository/   # search_code, tree, languages, tags, branches, environments, deploy_frequency, project_stats
+    ├── reports/      # HTML reports: dev, team, project (with auto-observations, print CSS)
+    ├── lint/         # validate_commit/mr/mr_changes, analyze_file/project, validate_project_commits
+    ├── dependencies/ # audit_dependencies / get_vulnerability: lockfile parsers, advisory merge, upgrade targets, OSV.dev
+    ├── ci_exposure/   # literal credentials in CI files (ADR 077): pure detector, never keeps a value
     ├── infra.rs         # infrastructure end of life: image/Terraform parsers, endoflife.date, GitLab self-check
-    ├── dep_report.rs    # weekly dependency-CVE email (--dependency-audit CLI): snapshot, diff, exposure ranking
+    ├── dep_report/   # weekly dependency-CVE email (--dependency-audit CLI): snapshot, diff, exposure ranking
     ├── encoding.rs      # base64 file payload decoding (base64 crate; malformed = error)
     └── stats.rs         # shared numeric helpers (median)
 ```
+
+## File size
+
+No Rust file over 1000 lines (ADR 085; enforced by `tests/source_hygiene.rs`).
+A large module is a directory: `mod.rs` keeps types, impls and macros; free
+functions live in `fetch.rs` (API calls), `logic.rs` (pure) and `render.rs`
+(report text), each re-exported so public paths do not change; tests in `tests.rs`.
 
 ## Key Patterns
 
@@ -82,8 +89,8 @@ same gating. Exit 0 ok / 1 tool error / 2 usage error. Tests: `tests/headless.rs
 ## Adding a New Tool
 
 1. Add function in `src/tools/<module>.rs` — returns `Result<String>`; caller mistakes are `Err(Error::user_input(..))`, never `Ok("**Error:** ..")`; keep fetching in the async fn and rendering in a pure fn
-2. Add param struct in `src/params.rs` with `#[derive(Debug, Deserialize, JsonSchema)]`
-3. Add `#[tool]` method in `server.rs` using `tool_call!` macro
+2. Add param struct in the matching `src/params/<group>.rs` with `#[derive(Debug, Deserialize, JsonSchema)]`
+3. Add `#[tool]` method in the matching `src/server/<area>.rs` using `tool_call!` macro
 4. If write tool: add to `WRITE_TOOLS` in `mod.rs` + add `write_guard!` in method
 5. Run `cargo test -- --test-threads=1`
 
