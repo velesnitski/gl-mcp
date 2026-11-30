@@ -32,17 +32,89 @@ pub(crate) enum Role {
 /// Build and test tooling: what turns source into a bundle, checks it or tests it.
 /// Exact names, or prefixes ending in '/' or '-'.
 const BUILD_TOOLS: &[&str] = &[
-    "webpack", "webpack-", "vite", "vite-plugin-", "@vitejs/", "unplugin-", "rollup", "rollup-plugin-", "@rollup/", "esbuild", "parcel", "@parcel/", "turbo", "@swc/", "swc-loader",
-    "@babel/", "babel-", "typescript", "ts-loader", "ts-node", "tsx", "tsup",
-    "eslint", "eslint-", "@eslint/", "@typescript-eslint/", "prettier", "stylelint", "stylelint-",
-    "postcss", "postcss-", "autoprefixer", "tailwindcss", "sass", "node-sass", "less", "less-loader",
-    "sass-loader", "css-loader", "style-loader", "file-loader", "url-loader", "raw-loader", "vue-loader",
-    "html-webpack-plugin", "mini-css-extract-plugin", "copy-webpack-plugin", "terser", "terser-webpack-plugin",
-    "css-minimizer-webpack-plugin", "@vue/cli", "@vue/cli-", "vue-template-compiler", "@angular-devkit/",
-    "@angular/cli", "react-scripts", "gulp", "gulp-", "grunt", "grunt-", "browserify",
-    "jest", "jest-", "@jest/", "vitest", "@vitest/", "karma", "karma-", "mocha", "chai", "cypress",
-    "@playwright/", "playwright", "@storybook/", "storybook", "@testing-library/",
-    "nodemon", "concurrently", "husky", "lint-staged", "rimraf", "cross-env", "@types/",
+    "webpack",
+    "webpack-",
+    "vite",
+    "vite-plugin-",
+    "@vitejs/",
+    "unplugin-",
+    "rollup",
+    "rollup-plugin-",
+    "@rollup/",
+    "esbuild",
+    "parcel",
+    "@parcel/",
+    "turbo",
+    "@swc/",
+    "swc-loader",
+    "@babel/",
+    "babel-",
+    "typescript",
+    "ts-loader",
+    "ts-node",
+    "tsx",
+    "tsup",
+    "eslint",
+    "eslint-",
+    "@eslint/",
+    "@typescript-eslint/",
+    "prettier",
+    "stylelint",
+    "stylelint-",
+    "postcss",
+    "postcss-",
+    "autoprefixer",
+    "tailwindcss",
+    "sass",
+    "node-sass",
+    "less",
+    "less-loader",
+    "sass-loader",
+    "css-loader",
+    "style-loader",
+    "file-loader",
+    "url-loader",
+    "raw-loader",
+    "vue-loader",
+    "html-webpack-plugin",
+    "mini-css-extract-plugin",
+    "copy-webpack-plugin",
+    "terser",
+    "terser-webpack-plugin",
+    "css-minimizer-webpack-plugin",
+    "@vue/cli",
+    "@vue/cli-",
+    "vue-template-compiler",
+    "@angular-devkit/",
+    "@angular/cli",
+    "react-scripts",
+    "gulp",
+    "gulp-",
+    "grunt",
+    "grunt-",
+    "browserify",
+    "jest",
+    "jest-",
+    "@jest/",
+    "vitest",
+    "@vitest/",
+    "karma",
+    "karma-",
+    "mocha",
+    "chai",
+    "cypress",
+    "@playwright/",
+    "playwright",
+    "@storybook/",
+    "storybook",
+    "@testing-library/",
+    "nodemon",
+    "concurrently",
+    "husky",
+    "lint-staged",
+    "rimraf",
+    "cross-env",
+    "@types/",
 ];
 
 pub(crate) fn is_build_tool(name: &str) -> bool {
@@ -87,7 +159,8 @@ pub(crate) fn roots_from_package_json(text: &str) -> Option<Roots> {
 
 /// Name from a node_modules path ("node_modules/a/node_modules/@s/b" → "@s/b").
 fn name_from_path(path: &str) -> Option<&str> {
-    path.rfind("node_modules/").map(|i| &path[i + "node_modules/".len()..])
+    path.rfind("node_modules/")
+        .map(|i| &path[i + "node_modules/".len()..])
 }
 
 pub(crate) fn graph_package_lock(text: &str) -> Option<Graph> {
@@ -114,7 +187,10 @@ pub(crate) fn graph_package_lock(text: &str) -> Option<Graph> {
         // v1: nested "dependencies" with "requires"; roots come from package.json.
         fn walk(deps: &Value, g: &mut Graph) {
             for (name, info) in deps.as_object().into_iter().flatten() {
-                g.edges.entry(name.clone()).or_default().extend(object_keys(&info["requires"]));
+                g.edges
+                    .entry(name.clone())
+                    .or_default()
+                    .extend(object_keys(&info["requires"]));
                 walk(&info["dependencies"], g);
             }
         }
@@ -133,8 +209,17 @@ pub(crate) fn graph_yarn_lock(text: &str) -> Graph {
             continue;
         }
         if !line.starts_with(' ') {
-            let first = line.trim_end_matches(':').split(',').next().unwrap_or("").trim().trim_matches('"');
-            let at = first.get(1..).and_then(|rest| rest.find('@')).map(|i| i + 1);
+            let first = line
+                .trim_end_matches(':')
+                .split(',')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"');
+            let at = first
+                .get(1..)
+                .and_then(|rest| rest.find('@'))
+                .map(|i| i + 1);
             current = at.map(|i| first[..i].to_string());
             in_deps = false;
             continue;
@@ -142,14 +227,20 @@ pub(crate) fn graph_yarn_lock(text: &str) -> Graph {
         let indent = line.len() - line.trim_start().len();
         let t = line.trim();
         if indent <= 2 {
-            in_deps = matches!(t, "dependencies:" | "optionalDependencies:" | "peerDependencies:");
+            in_deps = matches!(
+                t,
+                "dependencies:" | "optionalDependencies:" | "peerDependencies:"
+            );
             continue;
         }
         if let (true, Some(name)) = (in_deps, &current) {
             // v1: `name "range"`; berry: `name: range`. Names may be quoted.
             let dep = t.split([' ', ':']).next().unwrap_or("").trim_matches('"');
             if !dep.is_empty() {
-                g.edges.entry(name.clone()).or_default().insert(dep.to_string());
+                g.edges
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(dep.to_string());
             }
         }
     }
@@ -165,12 +256,26 @@ pub(crate) fn graph_pnpm_lock(text: &str) -> Graph {
     let mut sub = String::new(); // dependencies / devDependencies / …
     let indent_of = |l: &str| l.len() - l.trim_start().len();
     let name_of_key = |key: &str| -> Option<String> {
-        let key = key.trim_end_matches(':').trim_matches('\'').trim_matches('"');
+        let key = key
+            .trim_end_matches(':')
+            .trim_matches('\'')
+            .trim_matches('"');
         let key = key.split('(').next().unwrap_or(key).trim_start_matches('/');
-        let i = key.get(1..).and_then(|rest| rest.rfind(['@', '/'])).map(|i| i + 1)?;
+        let i = key
+            .get(1..)
+            .and_then(|rest| rest.rfind(['@', '/']))
+            .map(|i| i + 1)?;
         Some(key[..i].to_string())
     };
-    let dep_name = |t: &str| t.split(':').next().unwrap_or("").trim().trim_matches('\'').trim_matches('"').to_string();
+    let dep_name = |t: &str| {
+        t.split(':')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches('\'')
+            .trim_matches('"')
+            .to_string()
+    };
     for line in text.lines() {
         if line.trim().is_empty() {
             continue;
@@ -214,7 +319,11 @@ pub(crate) fn graph_pnpm_lock(text: &str) -> Graph {
                     }
                 }
                 4 => sub = t.trim_end_matches(':').to_string(),
-                6 if matches!(sub.as_str(), "dependencies" | "optionalDependencies" | "peerDependencies") => {
+                6 if matches!(
+                    sub.as_str(),
+                    "dependencies" | "optionalDependencies" | "peerDependencies"
+                ) =>
+                {
                     if let Some(n) = &entry {
                         g.edges.entry(n.clone()).or_default().insert(dep_name(t));
                     }
@@ -227,12 +336,22 @@ pub(crate) fn graph_pnpm_lock(text: &str) -> Graph {
     g
 }
 
-fn closure(edges: &BTreeMap<String, BTreeSet<String>>, roots: impl IntoIterator<Item = String>) -> BTreeSet<String> {
+fn closure(
+    edges: &BTreeMap<String, BTreeSet<String>>,
+    roots: impl IntoIterator<Item = String>,
+) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     let mut stack: Vec<String> = roots.into_iter().collect();
     while let Some(n) = stack.pop() {
         if seen.insert(n.clone()) {
-            stack.extend(edges.get(&n).into_iter().flatten().filter(|d| !seen.contains(*d)).cloned());
+            stack.extend(
+                edges
+                    .get(&n)
+                    .into_iter()
+                    .flatten()
+                    .filter(|d| !seen.contains(*d))
+                    .cloned(),
+            );
         }
     }
     seen
@@ -240,7 +359,10 @@ fn closure(edges: &BTreeMap<String, BTreeSet<String>>, roots: impl IntoIterator<
 
 /// Role per package name. `None` when no roots are known (no root entry in the
 /// lockfile and no package.json): then the lockfile's own flags stand.
-pub(crate) fn classify(graph: &Graph, extra_roots: Option<&Roots>) -> Option<BTreeMap<String, Role>> {
+pub(crate) fn classify(
+    graph: &Graph,
+    extra_roots: Option<&Roots>,
+) -> Option<BTreeMap<String, Role>> {
     let mut roots = graph.roots.clone();
     if let Some(r) = extra_roots {
         roots.runtime.extend(r.runtime.iter().cloned());
@@ -249,8 +371,11 @@ pub(crate) fn classify(graph: &Graph, extra_roots: Option<&Roots>) -> Option<BTr
     if roots.runtime.is_empty() && roots.dev.is_empty() {
         return None;
     }
-    let (build_roots, runtime_roots): (Vec<String>, Vec<String>) =
-        roots.runtime.iter().cloned().partition(|n| is_build_tool(n));
+    let (build_roots, runtime_roots): (Vec<String>, Vec<String>) = roots
+        .runtime
+        .iter()
+        .cloned()
+        .partition(|n| is_build_tool(n));
     let runtime = closure(&graph.edges, runtime_roots);
     let build = closure(&graph.edges, build_roots);
     let dev = closure(&graph.edges, roots.dev.iter().cloned());
@@ -274,13 +399,33 @@ mod tests {
 
     #[test]
     fn build_tools_are_recognised_by_name_and_prefix() {
-        for n in ["webpack", "@babel/core", "babel-loader", "eslint-plugin-vue", "@types/node", "vite", "jest"] {
+        for n in [
+            "webpack",
+            "@babel/core",
+            "babel-loader",
+            "eslint-plugin-vue",
+            "@types/node",
+            "vite",
+            "jest",
+        ] {
             assert!(is_build_tool(n), "{n}");
         }
-        for n in ["webpack-bundle-analyzer", "vite-plugin-pwa", "rollup-plugin-visualizer"] {
+        for n in [
+            "webpack-bundle-analyzer",
+            "vite-plugin-pwa",
+            "rollup-plugin-visualizer",
+        ] {
             assert!(is_build_tool(n), "{n}");
         }
-        for n in ["vue", "axios", "lodash", "react", "swiper", "babelfish", "jestingly"] {
+        for n in [
+            "vue",
+            "axios",
+            "lodash",
+            "react",
+            "swiper",
+            "babelfish",
+            "jestingly",
+        ] {
             assert!(!is_build_tool(n), "{n}: a prefix needs its separator");
         }
     }
@@ -308,9 +453,17 @@ mod tests {
         assert_eq!(r["vue"], Role::Runtime);
         assert_eq!(r["@vue/shared"], Role::Runtime, "transitive runtime");
         assert_eq!(r["follow-redirects"], Role::Runtime);
-        assert_eq!(r["webpack"], Role::Build, "declared under dependencies, still build tooling");
+        assert_eq!(
+            r["webpack"],
+            Role::Build,
+            "declared under dependencies, still build tooling"
+        );
         assert_eq!(r["loader-utils"], Role::Build);
-        assert_eq!(r["acorn"], Role::Build, "reachable from build and dev: build wins over dev");
+        assert_eq!(
+            r["acorn"],
+            Role::Build,
+            "reachable from build and dev: build wins over dev"
+        );
         assert_eq!(r["micromatch"], Role::Dev);
     }
 
@@ -318,7 +471,11 @@ mod tests {
     fn runtime_wins_when_a_package_is_reachable_both_ways() {
         let mut g = graph_package_lock(&lock_v3()).unwrap();
         g.edges.get_mut("axios").unwrap().insert("acorn".into());
-        assert_eq!(classify(&g, None).unwrap()["acorn"], Role::Runtime, "never under-count runtime");
+        assert_eq!(
+            classify(&g, None).unwrap()["acorn"],
+            Role::Runtime,
+            "never under-count runtime"
+        );
     }
 
     #[test]
@@ -333,7 +490,10 @@ mod tests {
         assert_eq!(r["terser"], Role::Build);
         let berry = "\"vue@npm:^3\":\n  version: 3.4.0\n  resolution: \"vue@npm:3.4.0\"\n  dependencies:\n    \"@vue/shared\": 3.4.0\n";
         assert!(graph_yarn_lock(berry).edges["vue"].contains("@vue/shared"));
-        assert!(classify(&graph_yarn_lock(v1), None).is_none(), "no roots known: lockfile flags stand");
+        assert!(
+            classify(&graph_yarn_lock(v1), None).is_none(),
+            "no roots known: lockfile flags stand"
+        );
     }
 
     #[test]

@@ -6,7 +6,8 @@ use rmcp::{
     ErrorData as McpError, ServerHandler,
     handler::server::wrapper::Parameters,
     model::{
-        CallToolResult, ContentBlock as Content, Implementation, ProtocolVersion, ServerCapabilities, ServerConfig,
+        CallToolResult, ContentBlock as Content, Implementation, ProtocolVersion,
+        ServerCapabilities, ServerConfig,
     },
     tool, tool_handler, tool_router,
 };
@@ -1262,7 +1263,9 @@ impl GlMcpServer {
 
         // Every instance failing is an error, not a dashboard made of error lines.
         if failed_instances > 0 && failed_instances == by_instance.len() {
-            return Ok(CallToolResult::error(vec![Content::text(all_output.join("\n\n"))]));
+            return Ok(CallToolResult::error(vec![Content::text(
+                all_output.join("\n\n"),
+            )]));
         }
 
         let output = all_output.join("\n\n---\n\n");
@@ -1800,7 +1803,10 @@ impl GlMcpServer {
     #[tool(
         description = "Audit pinned dependencies for known vulnerabilities across one project or a whole group: reads lockfiles over the API (Cargo, npm/yarn/pnpm, Composer, Go, Poetry/Pipfile/requirements, Bundler, Gradle) and matches every pinned public package against OSV.dev (GitHub, RustSec, Go, PyPA advisories). Reads go.mod (not go.sum), Swift Package.resolved and Gradle version catalogs too. One row per vulnerable package: worst severity, merged advisories, the version that fixes them all, runtime vs dev, where it is pinned, plus what could not be audited. Also checks infrastructure for end of life (endoflife.date): base images in Dockerfiles, compose/CI/Kubernetes YAML and Helm values, platform versions in Terraform (Kubernetes, managed databases), Terraform providers (OSV), and the GitLab instance and its runners. Internal packages (GitLab-hosted, git, path) are never sent out; only public product names go to endoflife.date."
     )]
-    async fn audit_dependencies(&self, Parameters(p): Parameters<AuditDependenciesParams>) -> Result<CallToolResult, McpError> {
+    async fn audit_dependencies(
+        &self,
+        Parameters(p): Parameters<AuditDependenciesParams>,
+    ) -> Result<CallToolResult, McpError> {
         let project = p.project_id.clone().unwrap_or_default();
         let group = p.group_path.clone().unwrap_or_default();
         simple_tool!(self, p, "audit_dependencies", &project, |client| {
@@ -1819,14 +1825,24 @@ impl GlMcpServer {
     #[tool(
         description = "Look up one vulnerability advisory by id (CVE, GHSA, RUSTSEC, GO, PYSEC): severity, aliases, affected packages with fixed versions, details and references, from OSV.dev."
     )]
-    async fn get_vulnerability(&self, Parameters(p): Parameters<GetVulnerabilityParams>) -> Result<CallToolResult, McpError> {
-        tool_call!(self, "get_vulnerability", tools::dependencies::get_vulnerability(&p.id).await)
+    async fn get_vulnerability(
+        &self,
+        Parameters(p): Parameters<GetVulnerabilityParams>,
+    ) -> Result<CallToolResult, McpError> {
+        tool_call!(
+            self,
+            "get_vulnerability",
+            tools::dependencies::get_vulnerability(&p.id).await
+        )
     }
 
     #[tool(
         description = "Who last changed each line of a file, and in which commit (date, author, subject) — over the API, no clone needed. Pass start_line/end_line for a window; output is capped at 300 lines."
     )]
-    async fn get_blame(&self, Parameters(p): Parameters<GetBlameParams>) -> Result<CallToolResult, McpError> {
+    async fn get_blame(
+        &self,
+        Parameters(p): Parameters<GetBlameParams>,
+    ) -> Result<CallToolResult, McpError> {
         simple_tool!(self, p, "get_blame", &p.project_id, |client| {
             tools::commits::get_blame(
                 client,
@@ -1843,8 +1859,16 @@ impl GlMcpServer {
     #[tool(
         description = "Common ancestor of two or more refs (branches, tags, SHAs) — where they diverged. Pair with compare_branches to see what changed on each side."
     )]
-    async fn get_merge_base(&self, Parameters(p): Parameters<GetMergeBaseParams>) -> Result<CallToolResult, McpError> {
-        let refs: Vec<String> = p.refs.split(',').map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
+    async fn get_merge_base(
+        &self,
+        Parameters(p): Parameters<GetMergeBaseParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let refs: Vec<String> = p
+            .refs
+            .split(',')
+            .map(|r| r.trim().to_string())
+            .filter(|r| !r.is_empty())
+            .collect();
         simple_tool!(self, p, "get_merge_base", &p.project_id, |client| {
             tools::commits::get_merge_base(client, &p.project_id, &refs).await
         })
@@ -2431,7 +2455,13 @@ impl GlMcpServer {
         let files: Vec<(String, Option<String>, bool)> = p
             .files
             .iter()
-            .map(|f| (f.file_path.clone(), f.content.clone(), f.delete.unwrap_or(false)))
+            .map(|f| {
+                (
+                    f.file_path.clone(),
+                    f.content.clone(),
+                    f.delete.unwrap_or(false),
+                )
+            })
             .collect();
         simple_tool!(self, p, "commit_files", &p.project_id, |client| {
             tools::repository::commit_files(

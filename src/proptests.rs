@@ -10,14 +10,18 @@ use proptest::prelude::*;
 
 use crate::error::{Error, FanOut};
 use crate::tools::encoding::decode_base64;
-use crate::tools::lint::{file_facts, quality_score, Grade, ScoreInputs};
+use crate::tools::lint::{Grade, ScoreInputs, file_facts, quality_score};
 use crate::tools::pipelines::{redact_log, render_variable, strip_ansi};
 use crate::tools::reports::{htmlescape, tail_ellipsis};
 use crate::tools::repository::render_search_hits;
 use crate::tools::stats::median;
 
 fn unescape(s: &str) -> String {
-    s.replace("&#39;", "'").replace("&quot;", "\"").replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")
+    s.replace("&#39;", "'")
+        .replace("&quot;", "\"")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&")
 }
 
 proptest! {

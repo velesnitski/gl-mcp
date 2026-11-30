@@ -27,7 +27,6 @@ pub async fn list_projects(client: &GitLabClient, search: &str, per_page: u32) -
 /// Rendering half of [`list_projects`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_list_projects(per_page: u32, projects: Vec<Value>) -> String {
-
     if projects.is_empty() {
         return "No projects found.".to_string();
     }
@@ -80,7 +79,6 @@ pub async fn get_project(client: &GitLabClient, project_id: &str) -> Result<Stri
 /// Rendering half of [`get_project`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_project(p: Value) -> String {
-
     let name = p["path_with_namespace"].as_str().unwrap_or("?");
     let id = p["id"].as_u64().unwrap_or(0);
     let desc = p["description"].as_str().unwrap_or("No description");
@@ -144,7 +142,6 @@ pub async fn list_members(client: &GitLabClient, project_id: &str) -> Result<Str
 /// Rendering half of [`list_members`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_list_members(members: Vec<Value>) -> String {
-
     if members.is_empty() {
         return "No members found.".to_string();
     }
@@ -195,7 +192,6 @@ pub async fn list_branches(
 /// Rendering half of [`list_branches`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_list_branches(branches: Vec<Value>) -> String {
-
     if branches.is_empty() {
         return "No branches found.".to_string();
     }
@@ -336,7 +332,6 @@ pub async fn search_users(client: &GitLabClient, query: &str, per_page: u32) -> 
 /// Rendering half of [`search_users`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_search_users(users: Vec<Value>) -> String {
-
     if users.is_empty() {
         return "No users found.".to_string();
     }
@@ -380,7 +375,6 @@ pub async fn get_group_members(
 /// Rendering half of [`get_group_members`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_group_members(members: Vec<Value>) -> String {
-
     if members.is_empty() {
         return "No members found.".to_string();
     }
@@ -432,8 +426,11 @@ pub async fn get_project_events(
 
 /// Rendering half of [`get_project_events`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_get_project_events(project_id: &str, summary_only: bool, events: Vec<Value>) -> String {
-
+pub(crate) fn render_get_project_events(
+    project_id: &str,
+    summary_only: bool,
+    events: Vec<Value>,
+) -> String {
     if events.is_empty() {
         return "No events found.".to_string();
     }
@@ -1243,7 +1240,6 @@ pub async fn list_deploy_tokens(client: &GitLabClient, project_id: &str) -> Resu
 /// Rendering half of [`list_deploy_tokens`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_list_deploy_tokens(tokens: Vec<Value>) -> String {
-
     if tokens.is_empty() {
         return "No deploy tokens found.".to_string();
     }
@@ -1540,7 +1536,10 @@ pub(crate) struct RunnerRow {
 /// "N.M" from a version string.
 fn minor_of(v: &str) -> Option<(u32, u32)> {
     let mut it = v.split('.');
-    Some((it.next()?.trim_start_matches('v').parse().ok()?, it.next()?.parse().ok()?))
+    Some((
+        it.next()?.trim_start_matches('v').parse().ok()?,
+        it.next()?.parse().ok()?,
+    ))
 }
 
 /// How far a runner is behind the instance: GitLab supports runners on the
@@ -1549,7 +1548,9 @@ pub(crate) fn runner_lag(runner: &str, instance: &str) -> String {
     match (minor_of(runner), minor_of(instance)) {
         (Some((rm, rn)), Some((im, inn))) if (rm, rn) == (im, inn) => "current".into(),
         (Some((rm, _)), Some((im, _))) if rm < im => format!("⚠️ {} major behind", im - rm),
-        (Some((rm, rn)), Some((im, inn))) if rm == im && rn < inn => format!("{} minor behind", inn - rn),
+        (Some((rm, rn)), Some((im, inn))) if rm == im && rn < inn => {
+            format!("{} minor behind", inn - rn)
+        }
         (Some(_), Some(_)) => "ahead".into(),
         _ => "?".into(),
     }
@@ -1572,7 +1573,11 @@ pub(crate) fn render_runner_inventory(
     let mut out = vec![format!(
         "**Runners: {}** ({online} online) · instance GitLab {instance_version}{}",
         rows.len(),
-        if unsupported > 0 { format!(" · ⚠️ {unsupported} on an older major (unsupported)") } else { String::new() }
+        if unsupported > 0 {
+            format!(" · ⚠️ {unsupported} on an older major (unsupported)")
+        } else {
+            String::new()
+        }
     )];
     if owned_only {
         out.push("_Not an admin token: only runners this token owns are listed._".into());
@@ -1591,14 +1596,34 @@ pub(crate) fn render_runner_inventory(
         out.push(format!(
             "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |{jobs}",
             r.id,
-            if r.description.is_empty() { "—" } else { &r.description },
+            if r.description.is_empty() {
+                "—"
+            } else {
+                &r.description
+            },
             r.kind.trim_end_matches("_type"),
             r.state,
-            if r.version.is_empty() { "?" } else { &r.version },
+            if r.version.is_empty() {
+                "?"
+            } else {
+                &r.version
+            },
             runner_lag(&r.version, instance_version),
-            if r.platform.is_empty() { "?" } else { &r.platform },
-            if r.contacted.is_empty() { "never" } else { &r.contacted },
-            if r.tags.is_empty() { "_untagged only_".to_string() } else { r.tags.join(", ") },
+            if r.platform.is_empty() {
+                "?"
+            } else {
+                &r.platform
+            },
+            if r.contacted.is_empty() {
+                "never"
+            } else {
+                &r.contacted
+            },
+            if r.tags.is_empty() {
+                "_untagged only_".to_string()
+            } else {
+                r.tags.join(", ")
+            },
             if r.scope.is_empty() { "—" } else { &r.scope },
         ));
     }
@@ -1618,30 +1643,55 @@ pub async fn list_runners(
     if let Some(st) = status.filter(|s| !s.is_empty()) {
         params.push(("status", st));
     }
-    let (runners, owned_only): (Vec<Value>, bool) = match client.get_all_pages("/runners/all", &params, 4).await {
-        Ok(r) => (r, false),
-        Err(Error::GitLab { status, .. }) if status.as_u16() == 403 => {
-            (client.get_all_pages("/runners", &params, 4).await?, true)
-        }
-        Err(e) => return Err(e),
-    };
+    let (runners, owned_only): (Vec<Value>, bool) =
+        match client.get_all_pages("/runners/all", &params, 4).await {
+            Ok(r) => (r, false),
+            Err(Error::GitLab { status, .. }) if status.as_u16() == 403 => {
+                (client.get_all_pages("/runners", &params, 4).await?, true)
+            }
+            Err(e) => return Err(e),
+        };
     let version: Value = client.get("/version", &[]).await.unwrap_or(Value::Null);
-    let instance_version = version["version"].as_str().unwrap_or("?").split('-').next().unwrap_or("?").to_string();
+    let instance_version = version["version"]
+        .as_str()
+        .unwrap_or("?")
+        .split('-')
+        .next()
+        .unwrap_or("?")
+        .to_string();
     let cutoff = (chrono::Utc::now() - chrono::Duration::days(30)).to_rfc3339();
     let cutoff = cutoff.as_str();
 
     let mut rows = Vec::new();
-    for chunk in runners.iter().take(MAX_RUNNERS).collect::<Vec<_>>().chunks(8) {
+    for chunk in runners
+        .iter()
+        .take(MAX_RUNNERS)
+        .collect::<Vec<_>>()
+        .chunks(8)
+    {
         let fetched = futures::future::join_all(chunk.iter().map(|r| async move {
             let id = r["id"].as_u64().unwrap_or(0);
-            let detail: Value = client.get(&format!("/runners/{id}"), &[]).await.unwrap_or(Value::Null);
-            let managers: Vec<Value> = client.get(&format!("/runners/{id}/managers"), &[]).await.unwrap_or_default();
+            let detail: Value = client
+                .get(&format!("/runners/{id}"), &[])
+                .await
+                .unwrap_or(Value::Null);
+            let managers: Vec<Value> = client
+                .get(&format!("/runners/{id}/managers"), &[])
+                .await
+                .unwrap_or_default();
             let jobs = if include_activity {
                 client
-                    .get::<Vec<Value>>(&format!("/runners/{id}/jobs"), &[("per_page", "100"), ("order_by", "id"), ("sort", "desc")])
+                    .get::<Vec<Value>>(
+                        &format!("/runners/{id}/jobs"),
+                        &[("per_page", "100"), ("order_by", "id"), ("sort", "desc")],
+                    )
                     .await
                     .ok()
-                    .map(|j| j.iter().filter(|x| x["created_at"].as_str().unwrap_or("") >= cutoff).count())
+                    .map(|j| {
+                        j.iter()
+                            .filter(|x| x["created_at"].as_str().unwrap_or("") >= cutoff)
+                            .count()
+                    })
             } else {
                 None
             };
@@ -1649,8 +1699,15 @@ pub async fn list_runners(
         }))
         .await;
         for (r, d, managers, jobs) in fetched {
-            let paused = d["paused"].as_bool().or(r["paused"].as_bool()).unwrap_or(false);
-            let state = if paused { "paused".to_string() } else { r["status"].as_str().unwrap_or("?").to_string() };
+            let paused = d["paused"]
+                .as_bool()
+                .or(r["paused"].as_bool())
+                .unwrap_or(false);
+            let state = if paused {
+                "paused".to_string()
+            } else {
+                r["status"].as_str().unwrap_or("?").to_string()
+            };
             let mut scope: Vec<String> = str_list_paths(&d["projects"], "path_with_namespace");
             scope.extend(str_list_paths(&d["groups"], "full_path"));
             let scope = match scope.len() {
@@ -1672,7 +1729,12 @@ pub async fn list_runners(
                 rows.push(RunnerRow {
                     version: d["version"].as_str().unwrap_or("").to_string(),
                     platform: d["platform"].as_str().unwrap_or("").to_string(),
-                    contacted: d["contacted_at"].as_str().unwrap_or("").get(..10).unwrap_or("").to_string(),
+                    contacted: d["contacted_at"]
+                        .as_str()
+                        .unwrap_or("")
+                        .get(..10)
+                        .unwrap_or("")
+                        .to_string(),
                     ..base.clone()
                 });
             }
@@ -1686,7 +1748,12 @@ pub async fn list_runners(
                     )
                     .trim()
                     .to_string(),
-                    contacted: m["contacted_at"].as_str().unwrap_or("").get(..10).unwrap_or("").to_string(),
+                    contacted: m["contacted_at"]
+                        .as_str()
+                        .unwrap_or("")
+                        .get(..10)
+                        .unwrap_or("")
+                        .to_string(),
                     ..base.clone()
                 });
             }
@@ -1701,7 +1768,11 @@ pub async fn list_runners(
     }
     let mut out = render_runner_inventory(&instance_version, &rows, owned_only, include_activity);
     if runners.len() > MAX_RUNNERS {
-        let _ = write!(out, "\n\n_Showing the first {MAX_RUNNERS} of {} runners._", runners.len());
+        let _ = write!(
+            out,
+            "\n\n_Showing the first {MAX_RUNNERS} of {} runners._",
+            runners.len()
+        );
     }
     Ok(out)
 }
@@ -1709,7 +1780,11 @@ pub async fn list_runners(
 /// Values of `key` in an array of objects (runner projects/groups).
 fn str_list_paths(v: &Value, key: &str) -> Vec<String> {
     v.as_array()
-        .map(|a| a.iter().filter_map(|x| x[key].as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x[key].as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1975,8 +2050,9 @@ pub async fn revoke_project_access_token(
 #[cfg(test)]
 mod pat_tests {
     use super::{
-        CredentialDelivery, RunnerFacts, RunnerVerdict, pat_request_error, render_access_tokens,
-        render_credential, render_runner_inventory, runner_facts, runner_lag, runner_verdict, RunnerRow,
+        CredentialDelivery, RunnerFacts, RunnerRow, RunnerVerdict, pat_request_error,
+        render_access_tokens, render_credential, render_runner_inventory, runner_facts, runner_lag,
+        runner_verdict,
     };
 
     /// Key-shaped literals never live in the repo, not even fake ones — assembled here.
@@ -2154,7 +2230,10 @@ mod pat_tests {
             "expiry within 7 days flagged"
         );
         assert!(!out.contains("2026-06-01 ⚠️"));
-        assert!(!out.contains("2026-01-05 ⚠️"), "an inactive token is not flagged as expiring");
+        assert!(
+            !out.contains("2026-01-05 ⚠️"),
+            "an inactive token is not flagged as expiring"
+        );
         assert!(out.contains("| revoked |") && out.contains("| expired |"));
         assert!(out.contains("Maintainer") && out.contains("| 2026-01-09 |"));
         assert_eq!(
@@ -2170,7 +2249,9 @@ mod pat_tests {
             json!({"status": "online", "tag_list": ["docker", "linux"], "run_untagged": false}),
             json!({"online": false, "tag_list": []}),
         ]);
-        assert!(f[0].online && f[0].tags == ["docker", "linux"] && f[0].run_untagged == Some(false));
+        assert!(
+            f[0].online && f[0].tags == ["docker", "linux"] && f[0].run_untagged == Some(false)
+        );
         assert!(
             !f[1].online && f[1].run_untagged.is_none(),
             "an absent run_untagged is unknown, never assumed true"
@@ -2194,12 +2275,22 @@ mod pat_tests {
         };
         let out = render_runner_inventory(
             "19.2.9",
-            &[row(2, "19.2.4", "online"), row(1, "15.9.1", "online"), row(3, "18.11.3", "paused")],
+            &[
+                row(2, "19.2.4", "online"),
+                row(1, "15.9.1", "online"),
+                row(3, "18.11.3", "paused"),
+            ],
             false,
             false,
         );
-        assert!(out.starts_with("**Runners: 3** (2 online) · instance GitLab 19.2.9 · ⚠️ 2 on an older major"));
-        let ids: Vec<&str> = out.lines().filter(|l| l.starts_with("| ") && !l.starts_with("| ID")).map(|l| l.split('|').nth(1).unwrap().trim()).collect();
+        assert!(out.starts_with(
+            "**Runners: 3** (2 online) · instance GitLab 19.2.9 · ⚠️ 2 on an older major"
+        ));
+        let ids: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with("| ") && !l.starts_with("| ID"))
+            .map(|l| l.split('|').nth(1).unwrap().trim())
+            .collect();
         assert_eq!(ids, ["1", "3", "2"], "oldest version first");
         assert!(out.contains("| instance |") && out.contains("_untagged only_"));
     }
@@ -2208,12 +2299,21 @@ mod pat_tests {
     fn unreadable_runner_settings_are_unknown_not_a_match() {
         use serde_json::json;
         // The project runner list as GitLab returns it: no tag_list, no run_untagged.
-        let listed = runner_facts(&[json!({"id": 2, "status": "online", "runner_type": "instance_type"})]);
+        let listed =
+            runner_facts(&[json!({"id": 2, "status": "online", "runner_type": "instance_type"})]);
         assert_eq!(runner_verdict(&listed, &[]), RunnerVerdict::Unknown);
-        assert_eq!(runner_verdict(&listed, &["docker".to_string()]), RunnerVerdict::Unknown);
+        assert_eq!(
+            runner_verdict(&listed, &["docker".to_string()]),
+            RunnerVerdict::Unknown
+        );
         // Once the runner's own record is merged in, the verdict is definite.
-        let detailed = runner_facts(&[json!({"status": "online", "tag_list": ["docker", "dind"], "run_untagged": false})]);
+        let detailed = runner_facts(&[
+            json!({"status": "online", "tag_list": ["docker", "dind"], "run_untagged": false}),
+        ]);
         assert_eq!(runner_verdict(&detailed, &[]), RunnerVerdict::NoTagMatch);
-        assert_eq!(runner_verdict(&detailed, &["docker".to_string()]), RunnerVerdict::Eligible);
+        assert_eq!(
+            runner_verdict(&detailed, &["docker".to_string()]),
+            RunnerVerdict::Eligible
+        );
     }
 }

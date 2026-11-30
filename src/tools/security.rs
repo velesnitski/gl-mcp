@@ -9,8 +9,8 @@
 
 use crate::client::GitLabClient;
 use crate::error::Result;
-use std::fmt::Write as _;
 use serde_json::Value;
+use std::fmt::Write as _;
 
 /// Key substrings that mark a variable as holding a secret.
 const SECRETISH: &[&str] = &[
@@ -90,9 +90,9 @@ fn descriptive_key(key: &str) -> bool {
     let k = key.to_ascii_uppercase().replace(['-', '.'], "_");
     let last = k.rsplit('_').find(|w| !w.is_empty()).unwrap_or("");
     [
-        "BUCKET", "ENDPOINT", "REGION", "HOST", "HOSTNAME", "PORT", "DIR", "USER", "USERNAME", "LOGIN", "EMAIL",
-        "NAME", "TYPE", "TTL", "EXPIRES", "EXPIRY", "LENGTH", "HEADER", "SCOPE", "SCOPES", "FILE", "PATH",
-        "VERSION", "ENABLED", "DISABLED", "MODE", "FORMAT", "PREFIX",
+        "BUCKET", "ENDPOINT", "REGION", "HOST", "HOSTNAME", "PORT", "DIR", "USER", "USERNAME",
+        "LOGIN", "EMAIL", "NAME", "TYPE", "TTL", "EXPIRES", "EXPIRY", "LENGTH", "HEADER", "SCOPE",
+        "SCOPES", "FILE", "PATH", "VERSION", "ENABLED", "DISABLED", "MODE", "FORMAT", "PREFIX",
     ]
     .contains(&last)
 }
@@ -137,14 +137,20 @@ pub(crate) fn skipped_by_value(v: &Value) -> Option<(String, &'static str)> {
     let key = v["key"].as_str().unwrap_or("");
     let masked = v["masked"].as_bool().unwrap_or(false) || v["hidden"].as_bool().unwrap_or(false);
     let upper = key.to_ascii_uppercase();
-    if masked || v["variable_type"].as_str() == Some("file") || !SECRETISH.iter().any(|m| upper.contains(m)) {
+    if masked
+        || v["variable_type"].as_str() == Some("file")
+        || !SECRETISH.iter().any(|m| upper.contains(m))
+    {
         return None;
     }
     if super::ci_exposure::identifier_key(key) {
         return Some((key.to_string(), "names a key, signs nothing"));
     }
     if super::ci_exposure::browser_public_key(key) {
-        return Some((key.to_string(), "front-end build variable, public by design"));
+        return Some((
+            key.to_string(),
+            "front-end build variable, public by design",
+        ));
     }
     if descriptive_key(key) {
         return Some((key.to_string(), "name describes, does not hold, a secret"));
@@ -162,12 +168,19 @@ pub(crate) fn skipped_by_value(v: &Value) -> Option<(String, &'static str)> {
 pub(crate) fn unmasked_secret(v: &Value) -> Option<VarHit> {
     let key = v["key"].as_str().unwrap_or("");
     let masked = v["masked"].as_bool().unwrap_or(false) || v["hidden"].as_bool().unwrap_or(false);
-    if masked || v["variable_type"].as_str() == Some("file") || key.eq_ignore_ascii_case("CI_DEBUG_TRACE") {
+    if masked
+        || v["variable_type"].as_str() == Some("file")
+        || key.eq_ignore_ascii_case("CI_DEBUG_TRACE")
+    {
         return None;
     }
     let upper = key.to_ascii_uppercase();
     let secretish = SECRETISH.iter().any(|m| upper.contains(m));
-    if !secretish || super::ci_exposure::identifier_key(key) || super::ci_exposure::browser_public_key(key) || descriptive_key(key) {
+    if !secretish
+        || super::ci_exposure::identifier_key(key)
+        || super::ci_exposure::browser_public_key(key)
+        || descriptive_key(key)
+    {
         return None;
     }
     let value = v["value"].as_str();
@@ -220,7 +233,9 @@ pub(crate) fn audit_variables(project: &str, vars: &[Value]) -> Vec<Finding> {
             continue;
         }
 
-        let Some(h) = unmasked_secret(v) else { continue };
+        let Some(h) = unmasked_secret(v) else {
+            continue;
+        };
         let unprotected = if h.protected {
             ""
         } else {
@@ -316,7 +331,10 @@ pub(crate) fn audit_ci_file(project: &str, path: &str, content: &str) -> Vec<Fin
 /// Not a CI variable at all, so the variable checks never see it: anyone who can read
 /// the repository has it, so does every clone, and deleting the line leaves it in git
 /// history. The finding names the key and the line; the value is never read out.
-pub(crate) fn secret_findings(project: &str, hits: &[super::ci_exposure::SecretHit]) -> Vec<Finding> {
+pub(crate) fn secret_findings(
+    project: &str,
+    hits: &[super::ci_exposure::SecretHit],
+) -> Vec<Finding> {
     hits.iter()
         .map(|h| {
             let what = if h.key == "-" { h.kind.describe() } else { format!("`{}`: {}", h.key, h.kind.describe()) };
@@ -360,7 +378,10 @@ async fn audit_project(client: &GitLabClient, path: &str) -> Result<ProjectAudit
     let mut findings = Vec::new();
 
     let vars: Option<Vec<Value>> = match client
-        .get(&format!("/projects/{enc}/variables"), &[("per_page", "100")])
+        .get(
+            &format!("/projects/{enc}/variables"),
+            &[("per_page", "100")],
+        )
         .await
     {
         Ok(v) => Some(v),
@@ -383,7 +404,10 @@ async fn audit_project(client: &GitLabClient, path: &str) -> Result<ProjectAudit
         }
         match client
             .get_text(
-                &format!("/projects/{enc}/repository/files/{}/raw", urlencoding::encode(&file)),
+                &format!(
+                    "/projects/{enc}/repository/files/{}/raw",
+                    urlencoding::encode(&file)
+                ),
                 &[("ref", "HEAD")],
             )
             .await
@@ -391,10 +415,15 @@ async fn audit_project(client: &GitLabClient, path: &str) -> Result<ProjectAudit
             Ok(text) => {
                 findings.extend(audit_ci_file(path, &file, &text));
                 let (quiet, hits): (Vec<_>, Vec<_>) =
-                    super::ci_exposure::find_secrets(&file, &text).into_iter().partition(|h| h.not_reported().is_some());
+                    super::ci_exposure::find_secrets(&file, &text)
+                        .into_iter()
+                        .partition(|h| h.not_reported().is_some());
                 findings.extend(secret_findings(path, &hits));
                 skipped.extend(quiet.iter().map(|h| {
-                    (format!("{}:{} {}", h.path, h.line, h.key), h.not_reported().unwrap_or_default())
+                    (
+                        format!("{}:{} {}", h.path, h.line, h.key),
+                        h.not_reported().unwrap_or_default(),
+                    )
                 }));
                 queue.extend(super::ci_exposure::local_includes(&text));
             }
@@ -402,7 +431,11 @@ async fn audit_project(client: &GitLabClient, path: &str) -> Result<ProjectAudit
             Err(e) => return Err(e),
         }
     }
-    Ok(ProjectAudit { findings, variables_readable: vars.is_some(), skipped })
+    Ok(ProjectAudit {
+        findings,
+        variables_readable: vars.is_some(),
+        skipped,
+    })
 }
 
 /// Audit CI configuration for exposure, across one project or a whole group.
@@ -422,14 +455,21 @@ pub async fn audit_ci_security(
     let mut skipped: Vec<String> = Vec::new();
     let mut fan = crate::error::FanOut::default();
     for chunk in targets.chunks(8) {
-        let futs = chunk.iter().map(|p| async move { (p.as_str(), audit_project(client, p).await) });
+        let futs = chunk
+            .iter()
+            .map(|p| async move { (p.as_str(), audit_project(client, p).await) });
         for (path, result) in futures::future::join_all(futs).await {
             if let Some(audit) = fan.take(result) {
                 if !audit.variables_readable {
                     unreadable_vars.push(path);
                 }
                 all.extend(audit.findings);
-                skipped.extend(audit.skipped.into_iter().map(|(k, why)| format!("{path} → {k} ({why})")));
+                skipped.extend(
+                    audit
+                        .skipped
+                        .into_iter()
+                        .map(|(k, why)| format!("{path} → {k} ({why})")),
+                );
             }
         }
     }
@@ -668,37 +708,70 @@ job:
     fn the_value_decides_and_is_never_echoed() {
         // Values are assembled at run time: no credential-shaped literal in the tree.
         let token: String = "t0k".repeat(8);
-        let pem = format!("-----BEGIN {}-----\nAAAA\n-----END {}-----", ["OPENSSH", "PRIVATE", "KEY"].join(" "), ["OPENSSH", "PRIVATE", "KEY"].join(" "));
+        let pem = format!(
+            "-----BEGIN {}-----\nAAAA\n-----END {}-----",
+            ["OPENSSH", "PRIVATE", "KEY"].join(" "),
+            ["OPENSSH", "PRIVATE", "KEY"].join(" ")
+        );
         let var = |key: &str, value: &str, protected: bool| json!({"key": key, "value": value, "masked": false, "protected": protected, "variable_type": "env_var", "environment_scope": "*"});
         let vars = vec![
             var("DNS_API_TOKEN", &token, false),
             var("TLS_SERVER_KEY", &pem, true),
-            var("DOCKER_AUTH_CONFIG", &format!("{{\"auths\":{{\"r\":{{\"auth\":\"{token}\"}}}}}}"), true),
+            var(
+                "DOCKER_AUTH_CONFIG",
+                &format!("{{\"auths\":{{\"r\":{{\"auth\":\"{token}\"}}}}}}"),
+                true,
+            ),
             var("STORAGE_PRIVATE_BUCKET", "backups", false),
             var("DEPLOY_PUB_KEY", "ssh-ed25519 AAAA", false),
-            var("AUTHORIZED_KEYS_LIST", "[\"ssh-ed25519 AAAA a@b\", \"ssh-rsa AAAA c@d\"]", false),
+            var(
+                "AUTHORIZED_KEYS_LIST",
+                "[\"ssh-ed25519 AAAA a@b\", \"ssh-rsa AAAA c@d\"]",
+                false,
+            ),
             var("DEPLOY_TOKEN", "$CI_JOB_TOKEN", false),
             var("FEATURE_PASSWORD_LOGIN", "true", false),
         ];
         let f = audit_variables("group/app", &vars);
-        let got: Vec<(&str, Severity)> = f.iter().map(|x| (x.where_.split(" → ").nth(1).unwrap(), x.severity)).collect();
+        let got: Vec<(&str, Severity)> = f
+            .iter()
+            .map(|x| (x.where_.split(" → ").nth(1).unwrap(), x.severity))
+            .collect();
         assert_eq!(
             got,
-            vec![("DNS_API_TOKEN (scope=*)", Severity::Medium), ("TLS_SERVER_KEY (scope=*)", Severity::High), ("DOCKER_AUTH_CONFIG (scope=*)", Severity::Medium)]
+            vec![
+                ("DNS_API_TOKEN (scope=*)", Severity::Medium),
+                ("TLS_SERVER_KEY (scope=*)", Severity::High),
+                ("DOCKER_AUTH_CONFIG (scope=*)", Severity::Medium)
+            ]
         );
         assert!(f[0].detail.contains("Not protected") && !f[1].detail.contains("Not protected"));
         assert!(f[2].detail.contains("cannot mask"));
         let all = format!("{f:?}");
-        assert!(!all.contains(&token) && !all.contains("AAAA"), "no value in a finding");
+        assert!(
+            !all.contains(&token) && !all.contains("AAAA"),
+            "no value in a finding"
+        );
         let why: Vec<_> = vars.iter().filter_map(super::skipped_by_value).collect();
-        assert!(why.contains(&("AUTHORIZED_KEYS_LIST".to_string(), "public keys or certificates only")));
+        assert!(why.contains(&(
+            "AUTHORIZED_KEYS_LIST".to_string(),
+            "public keys or certificates only"
+        )));
         assert!(why.contains(&("DEPLOY_TOKEN".to_string(), "reference to another variable")));
-        assert!(why.contains(&("STORAGE_PRIVATE_BUCKET".to_string(), "name describes, does not hold, a secret")));
+        assert!(why.contains(&(
+            "STORAGE_PRIVATE_BUCKET".to_string(),
+            "name describes, does not hold, a secret"
+        )));
         let named = |k: &str| super::unmasked_secret(&var(k, &token, false)).is_some();
-        assert!(!named("REGISTRY_TOKEN_USER") && !named("API_TOKEN_TTL") && !named("SIGNING_KEY_PATH"));
+        assert!(
+            !named("REGISTRY_TOKEN_USER") && !named("API_TOKEN_TTL") && !named("SIGNING_KEY_PATH")
+        );
         assert!(named("DB_USER_PASSWORD") && named("PIPELINE_TRIGGER_TOKEN"));
         let h = super::unmasked_secret(&vars[0]).unwrap();
-        assert_eq!((h.len, h.fingerprint), (24, super::super::ci_exposure::fingerprint(&token)));
+        assert_eq!(
+            (h.len, h.fingerprint),
+            (24, super::super::ci_exposure::fingerprint(&token))
+        );
     }
 
     #[test]

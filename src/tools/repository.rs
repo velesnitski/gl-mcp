@@ -438,13 +438,20 @@ pub async fn get_tree(
         .get(&format!("/projects/{encoded}/repository/tree"), &params)
         .await?;
 
-    Ok(render_get_tree(project_id, path, recursive, per_page, entries))
+    Ok(render_get_tree(
+        project_id, path, recursive, per_page, entries,
+    ))
 }
 
 /// Rendering half of [`get_tree`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_get_tree(project_id: &str, path: &str, recursive: bool, per_page: u32, entries: Vec<Value>) -> String {
-
+pub(crate) fn render_get_tree(
+    project_id: &str,
+    path: &str,
+    recursive: bool,
+    per_page: u32,
+    entries: Vec<Value>,
+) -> String {
     if entries.is_empty() {
         let path_str = if path.is_empty() { "root" } else { path };
         return format!("No entries at '{path_str}' in {project_id}.");
@@ -501,8 +508,12 @@ pub async fn compare_branches(
 
 /// Rendering half of [`compare_branches`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_compare_branches(project_id: &str, from: &str, to: &str, data: Value) -> String {
-
+pub(crate) fn render_compare_branches(
+    project_id: &str,
+    from: &str,
+    to: &str,
+    data: Value,
+) -> String {
     let commits = data["commits"].as_array().map(|a| a.len()).unwrap_or(0);
     let diffs = data["diffs"].as_array().map(|a| a.len()).unwrap_or(0);
 
@@ -605,7 +616,6 @@ pub async fn list_tags(
 /// Rendering half of [`list_tags`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_list_tags(tags: Vec<Value>) -> String {
-
     if tags.is_empty() {
         return "No tags found.".to_string();
     }
@@ -650,7 +660,6 @@ pub async fn get_mr_approvals(
 /// Rendering half of [`get_mr_approvals`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_mr_approvals(mr_iid: u64, data: Value) -> String {
-
     let approved = data["approved"].as_bool().unwrap_or(false);
     let approvals_required = data["approvals_required"].as_u64().unwrap_or(0);
     let approvals_left = data["approvals_left"].as_u64().unwrap_or(0);
@@ -935,10 +944,17 @@ pub async fn commit_files(
         )));
     }
     let enc = urlencoding::encode(project_id);
-    let from_branch = if source_branch.is_empty() { "main" } else { source_branch };
+    let from_branch = if source_branch.is_empty() {
+        "main"
+    } else {
+        source_branch
+    };
     let branch_exists = client
         .get::<Value>(
-            &format!("/projects/{enc}/repository/branches/{}", urlencoding::encode(branch)),
+            &format!(
+                "/projects/{enc}/repository/branches/{}",
+                urlencoding::encode(branch)
+            ),
             &[],
         )
         .await
@@ -950,7 +966,10 @@ pub async fn commit_files(
     for (path, content, delete) in files {
         let exists = client
             .get::<Value>(
-                &format!("/projects/{enc}/repository/files/{}", urlencoding::encode(path)),
+                &format!(
+                    "/projects/{enc}/repository/files/{}",
+                    urlencoding::encode(path)
+                ),
                 &[("ref", check_ref)],
             )
             .await
@@ -960,7 +979,7 @@ pub async fn commit_files(
             (true, false) => {
                 return Err(Error::user_input(format!(
                     "`{path}` does not exist on `{check_ref}`: nothing to delete."
-                )))
+                )));
             }
             (false, true) => "update",
             (false, false) => "create",
@@ -987,14 +1006,21 @@ pub async fn commit_files(
     let sha = result["id"].as_str().unwrap_or("?");
     let short_sha = sha.get(..8).unwrap_or(sha);
 
-    let origin = if branch_exists { String::new() } else { format!(" (new, from `{from_branch}`)") };
+    let origin = if branch_exists {
+        String::new()
+    } else {
+        format!(" (new, from `{from_branch}`)")
+    };
     let mut lines = vec![
         format!(
             "**Committed {} file{}** on branch `{branch}`{origin}",
             files.len(),
             if files.len() == 1 { "" } else { "s" },
         ),
-        format!("**Commit:** `{short_sha}` — {}", commit_message.lines().next().unwrap_or("")),
+        format!(
+            "**Commit:** `{short_sha}` — {}",
+            commit_message.lines().next().unwrap_or("")
+        ),
     ];
     lines.extend(summary);
     if let Some(url) = result["web_url"].as_str() {
@@ -1003,7 +1029,10 @@ pub async fn commit_files(
 
     if files.iter().any(|(p, _, d)| p == ".gitlab-ci.yml" && !d) {
         let lint: Result<Value> = client
-            .get(&format!("/projects/{enc}/ci/lint"), &[("content_ref", branch)])
+            .get(
+                &format!("/projects/{enc}/ci/lint"),
+                &[("content_ref", branch)],
+            )
             .await;
         lines.push(match lint {
             Ok(l) => crate::tools::pipelines::render_ci_lint(&format!("`{branch}`"), &l),
@@ -1143,7 +1172,6 @@ pub async fn get_contributors(client: &GitLabClient, project_id: &str) -> Result
 /// Rendering half of [`get_contributors`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_contributors(project_id: &str, contributors: Vec<Value>) -> String {
-
     if contributors.is_empty() {
         return format!("No contributor data for {project_id}.");
     }
@@ -1206,7 +1234,6 @@ pub async fn get_approval_rules(client: &GitLabClient, project_id: &str) -> Resu
 /// Rendering half of [`get_approval_rules`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_approval_rules(project_id: &str, rules: Vec<Value>) -> String {
-
     if rules.is_empty() {
         return format!("No approval rules configured for {project_id}.");
     }
@@ -1500,12 +1527,13 @@ pub async fn get_deploy_frequency(
 
 /// Rendering half of [`get_deploy_frequency`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_get_deploy_frequency(project_id: &str, days: u32, deployments: Vec<Value>) -> String {
-
+pub(crate) fn render_get_deploy_frequency(
+    project_id: &str,
+    days: u32,
+    deployments: Vec<Value>,
+) -> String {
     if deployments.is_empty() {
-        return format!(
-            "No successful deployments in the last {days} days for {project_id}."
-        );
+        return format!("No successful deployments in the last {days} days for {project_id}.");
     }
 
     // Group by day and environment
@@ -1696,38 +1724,80 @@ mod tests {
 
     #[test]
     fn binary_threshold_is_more_than_a_tenth_and_short_text_is_text() {
-        assert!(!super::is_binary_hit("a.txt", "ab"), "short plain text is text");
+        assert!(
+            !super::is_binary_hit("a.txt", "ab"),
+            "short plain text is text"
+        );
         let one_in_ten = format!("{}{}", "\u{1}", "a".repeat(9));
-        assert!(!super::is_binary_hit("a.txt", &one_in_ten), "exactly 10% junk is not binary");
+        assert!(
+            !super::is_binary_hit("a.txt", &one_in_ten),
+            "exactly 10% junk is not binary"
+        );
         let two_in_ten = format!("{}{}", "\u{1}\u{2}", "a".repeat(8));
         assert!(super::is_binary_hit("a.txt", &two_in_ten));
     }
 
     #[test]
     fn previews_are_cut_only_beyond_two_hundred_characters() {
-        let hit = |data: &str| super::render_search_hits("q", "p", &[serde_json::json!({"path": "a.rs", "startline": 1, "data": data})]);
+        let hit = |data: &str| {
+            super::render_search_hits(
+                "q",
+                "p",
+                &[serde_json::json!({"path": "a.rs", "startline": 1, "data": data})],
+            )
+        };
         assert!(hit("short").contains("```\nshort\n```"));
         let exact = "x".repeat(200);
-        assert!(hit(&exact).contains(&format!("```\n{exact}\n```")), "200 characters are shown whole");
+        assert!(
+            hit(&exact).contains(&format!("```\n{exact}\n```")),
+            "200 characters are shown whole"
+        );
         assert!(hit(&"x".repeat(201)).contains(&format!("{}...", "x".repeat(200))));
     }
 
     #[test]
     fn compare_lists_cap_at_twenty_commits_and_fifty_files() {
         use serde_json::json;
-        let commits = |n: usize| (0..n).map(|i| json!({"short_id": format!("c{i}"), "title": "t", "author_name": "a"})).collect::<Vec<_>>();
-        let files = |n: usize| (0..n).map(|i| json!({"new_path": format!("f{i}.rs"), "diff": "+x\n"})).collect::<Vec<_>>();
-        let render = |c, f| super::render_compare_branches("p", "a", "b", json!({"commits": commits(c), "diffs": files(f)}));
-        assert!(!render(20, 50).contains("more"), "at the caps nothing is elided");
+        let commits = |n: usize| {
+            (0..n)
+                .map(|i| json!({"short_id": format!("c{i}"), "title": "t", "author_name": "a"}))
+                .collect::<Vec<_>>()
+        };
+        let files = |n: usize| {
+            (0..n)
+                .map(|i| json!({"new_path": format!("f{i}.rs"), "diff": "+x\n"}))
+                .collect::<Vec<_>>()
+        };
+        let render = |c, f| {
+            super::render_compare_branches(
+                "p",
+                "a",
+                "b",
+                json!({"commits": commits(c), "diffs": files(f)}),
+            )
+        };
+        assert!(
+            !render(20, 50).contains("more"),
+            "at the caps nothing is elided"
+        );
         let over = render(21, 51);
-        assert!(over.contains("...and 1 more") && over.contains("...and 1 more files"), "{over}");
+        assert!(
+            over.contains("...and 1 more") && over.contains("...and 1 more files"),
+            "{over}"
+        );
     }
 
     #[test]
     fn deploy_timeline_needs_more_than_one_day() {
         use serde_json::json;
         let d = |day: &str| json!({"created_at": format!("{day}T10:00:00Z"), "environment": {"name": "prod"}, "user": {"username": "ada"}});
-        assert!(!super::render_get_deploy_frequency("p", 30, vec![d("2026-01-01"), d("2026-01-01")]).contains("**Daily:**"));
-        assert!(super::render_get_deploy_frequency("p", 30, vec![d("2026-01-01"), d("2026-01-02")]).contains("**Daily:**"));
+        assert!(
+            !super::render_get_deploy_frequency("p", 30, vec![d("2026-01-01"), d("2026-01-01")])
+                .contains("**Daily:**")
+        );
+        assert!(
+            super::render_get_deploy_frequency("p", 30, vec![d("2026-01-01"), d("2026-01-02")])
+                .contains("**Daily:**")
+        );
     }
 }

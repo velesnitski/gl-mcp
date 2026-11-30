@@ -31,16 +31,29 @@ pub struct HttpPolicy {
 
 /// Decide the policy from the `--host` value and the environment, or explain why the
 /// server must not start.
-pub fn policy(host: &str, token: Option<&str>, allowed_hosts: Option<&str>) -> Result<HttpPolicy, String> {
-    let bind: IpAddr = host
-        .parse()
-        .map_err(|_| format!("--host '{host}' is not an IP address (use 127.0.0.1, 0.0.0.0, ::1 …)"))?;
-    let token = token.map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+pub fn policy(
+    host: &str,
+    token: Option<&str>,
+    allowed_hosts: Option<&str>,
+) -> Result<HttpPolicy, String> {
+    let bind: IpAddr = host.parse().map_err(|_| {
+        format!("--host '{host}' is not an IP address (use 127.0.0.1, 0.0.0.0, ::1 …)")
+    })?;
+    let token = token
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string);
     if token.as_ref().is_some_and(|t| t.len() < 24) {
-        return Err(format!("{TOKEN_ENV} is too short: use at least 24 random characters."));
+        return Err(format!(
+            "{TOKEN_ENV} is too short: use at least 24 random characters."
+        ));
     }
     if bind.is_loopback() {
-        return Ok(HttpPolicy { bind, token, allowed_hosts: None });
+        return Ok(HttpPolicy {
+            bind,
+            token,
+            allowed_hosts: None,
+        });
     }
     if token.is_none() {
         return Err(format!(
@@ -49,9 +62,19 @@ pub fn policy(host: &str, token: Option<&str>, allowed_hosts: Option<&str>) -> R
         ));
     }
     let hosts = allowed_hosts
-        .map(|h| h.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())
+        .map(|h| {
+            h.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
-    Ok(HttpPolicy { bind, token, allowed_hosts: Some(hosts) })
+    Ok(HttpPolicy {
+        bind,
+        token,
+        allowed_hosts: Some(hosts),
+    })
 }
 
 /// Does this `Authorization` header carry the token? Compared in constant time, so
@@ -89,7 +112,10 @@ mod tests {
     fn off_loopback_without_a_token_refuses_to_start() {
         let err = policy("0.0.0.0", None, None).unwrap_err();
         assert!(err.contains(TOKEN_ENV));
-        assert!(policy("0.0.0.0", Some("   "), None).is_err(), "blank is no token");
+        assert!(
+            policy("0.0.0.0", Some("   "), None).is_err(),
+            "blank is no token"
+        );
         assert!(policy("10.0.0.5", None, None).is_err());
     }
 
@@ -98,15 +124,38 @@ mod tests {
         let t = token();
         let p = policy("0.0.0.0", Some(&t), None).unwrap();
         assert_eq!(p.token.as_deref(), Some(t.as_str()));
-        assert_eq!(p.allowed_hosts, Some(vec![]), "the token guards; no Host list by default");
-        let p = policy("0.0.0.0", Some(&t), Some("mcp.example.com, mcp.example.com:8000,")).unwrap();
-        assert_eq!(p.allowed_hosts, Some(vec!["mcp.example.com".into(), "mcp.example.com:8000".into()]));
+        assert_eq!(
+            p.allowed_hosts,
+            Some(vec![]),
+            "the token guards; no Host list by default"
+        );
+        let p = policy(
+            "0.0.0.0",
+            Some(&t),
+            Some("mcp.example.com, mcp.example.com:8000,"),
+        )
+        .unwrap();
+        assert_eq!(
+            p.allowed_hosts,
+            Some(vec![
+                "mcp.example.com".into(),
+                "mcp.example.com:8000".into()
+            ])
+        );
     }
 
     #[test]
     fn weak_tokens_and_bad_hosts_are_rejected() {
-        assert!(policy("0.0.0.0", Some("short"), None).unwrap_err().contains("too short"));
-        assert!(policy("localhost", None, None).unwrap_err().contains("not an IP"));
+        assert!(
+            policy("0.0.0.0", Some("short"), None)
+                .unwrap_err()
+                .contains("too short")
+        );
+        assert!(
+            policy("localhost", None, None)
+                .unwrap_err()
+                .contains("not an IP")
+        );
     }
 
     #[test]

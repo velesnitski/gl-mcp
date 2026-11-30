@@ -148,7 +148,10 @@ pub(crate) const CI_LITERAL: &str = "CI secret";
 /// Ecosystem label of unmasked secret CI/CD variables (ADR 080): CI-literal email only.
 pub(crate) const CI_VARIABLE: &str = "CI variable";
 
-pub(crate) fn items_from_unmasked_variables(scans: &[super::dependencies::RepoScan], today: &str) -> Vec<Item> {
+pub(crate) fn items_from_unmasked_variables(
+    scans: &[super::dependencies::RepoScan],
+    today: &str,
+) -> Vec<Item> {
     use super::security::VarKind;
     let mut out: Vec<Item> = Vec::new();
     for s in scans {
@@ -168,7 +171,9 @@ pub(crate) fn items_from_unmasked_variables(scans: &[super::dependencies::RepoSc
                 build: false,
                 fix: match h.kind {
                     VarKind::KeyMaterial => "set variable_type=file",
-                    VarKind::Json => "cannot be masked: protect and scope it, robot credential inside",
+                    VarKind::Json => {
+                        "cannot be masked: protect and scope it, robot credential inside"
+                    }
                     VarKind::Secret => "mask it (and protect it)",
                 }
                 .into(),
@@ -199,7 +204,14 @@ pub(crate) fn variable_groups(scans: &[super::dependencies::RepoScan]) -> Vec<Va
             let i = match groups.iter().position(|(f, _)| id.is_some() && *f == id) {
                 Some(i) => i,
                 None => {
-                    groups.push((id, VarGroup { keys: Vec::new(), places: Vec::new(), kind: h.kind }));
+                    groups.push((
+                        id,
+                        VarGroup {
+                            keys: Vec::new(),
+                            places: Vec::new(),
+                            kind: h.kind,
+                        },
+                    ));
                     groups.len() - 1
                 }
             };
@@ -207,7 +219,8 @@ pub(crate) fn variable_groups(scans: &[super::dependencies::RepoScan]) -> Vec<Va
             if !g.keys.contains(&h.key) {
                 g.keys.push(h.key.clone());
             }
-            g.places.push((s.path.clone(), h.scope.clone(), h.protected));
+            g.places
+                .push((s.path.clone(), h.scope.clone(), h.protected));
             if h.kind == VarKind::KeyMaterial {
                 g.kind = VarKind::KeyMaterial;
             }
@@ -223,20 +236,43 @@ pub(crate) fn variable_groups(scans: &[super::dependencies::RepoScan]) -> Vec<Va
         })
         .collect();
     out.sort_by(|a, b| {
-        (a.kind != VarKind::KeyMaterial, std::cmp::Reverse(a.places.len()), &a.keys)
-            .cmp(&(b.kind != VarKind::KeyMaterial, std::cmp::Reverse(b.places.len()), &b.keys))
+        (
+            a.kind != VarKind::KeyMaterial,
+            std::cmp::Reverse(a.places.len()),
+            &a.keys,
+        )
+            .cmp(&(
+                b.kind != VarKind::KeyMaterial,
+                std::cmp::Reverse(b.places.len()),
+                &b.keys,
+            ))
     });
     out
 }
 
-pub(crate) fn items_from_ci_exposure(scans: &[super::dependencies::RepoScan], today: &str) -> Vec<Item> {
+pub(crate) fn items_from_ci_exposure(
+    scans: &[super::dependencies::RepoScan],
+    today: &str,
+) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     for s in scans {
         for h in &s.ci_exposure {
-            let key = if h.key == "-" { h.kind.describe() } else { h.key.clone() };
+            let key = if h.key == "-" {
+                h.kind.describe()
+            } else {
+                h.key.clone()
+            };
             let package = format!("{} · {key}", h.path);
-            let version = if h.commented { "commented out" } else { "active" }.to_string();
-            if out.iter().any(|i| i.repo == s.path && i.package == package && i.version == version) {
+            let version = if h.commented {
+                "commented out"
+            } else {
+                "active"
+            }
+            .to_string();
+            if out
+                .iter()
+                .any(|i| i.repo == s.path && i.package == package && i.version == version)
+            {
                 continue;
             }
             out.push(Item {
@@ -248,7 +284,10 @@ pub(crate) fn items_from_ci_exposure(scans: &[super::dependencies::RepoScan], to
                 advisories: vec!["credential written into a CI file".into()],
                 runtime: true,
                 build: false,
-                fix: format!("line {}: rotate it, then use a masked, protected CI variable", h.line),
+                fix: format!(
+                    "line {}: rotate it, then use a masked, protected CI variable",
+                    h.line
+                ),
                 first_seen: today.to_string(),
             });
         }
@@ -411,7 +450,11 @@ impl Diff {
     pub(crate) fn urgent_new(&self) -> Option<usize> {
         (!self.baseline).then(|| {
             self.new.iter().filter(|i| is_urgent(i)).count()
-                + self.new_advisories.iter().filter(|(i, _)| is_urgent(i)).count()
+                + self
+                    .new_advisories
+                    .iter()
+                    .filter(|(i, _)| is_urgent(i))
+                    .count()
         })
     }
 }
@@ -442,7 +485,12 @@ fn ci_new_live(d: &Diff) -> Option<usize> {
 
 /// Subject of the CI-literal email. Same three forms as the dependency subject
 /// ("baseline", "N new live", "nothing new live"), so a mid-week gate can read it.
-pub(crate) fn ci_subject(scope_name: &str, d: &Diff, live_distinct: usize, unmasked: usize) -> String {
+pub(crate) fn ci_subject(
+    scope_name: &str,
+    d: &Diff,
+    live_distinct: usize,
+    unmasked: usize,
+) -> String {
     let change = match ci_new_live(d) {
         None => "baseline".to_string(),
         Some(0) => "nothing new live".to_string(),
@@ -453,7 +501,11 @@ pub(crate) fn ci_subject(scope_name: &str, d: &Diff, live_distinct: usize, unmas
     } else {
         format!(" · {} removed", d.fixed.len())
     };
-    let vars = if unmasked > 0 { format!(" · {unmasked} unmasked variables") } else { String::new() };
+    let vars = if unmasked > 0 {
+        format!(" · {unmasked} unmasked variables")
+    } else {
+        String::new()
+    };
     format!("CI credentials — {scope_name}: {change} · {live_distinct} live{vars}{removed}")
 }
 
@@ -576,9 +628,17 @@ impl<'a> ReportMeta<'a> {
             infra_files: audit.scans.iter().map(|s| s.infra_files).sum(),
             ci_files: audit.scans.iter().map(|s| s.ci_files).sum(),
             ci_variables: variable_groups(&audit.scans),
-            variables_unreadable: audit.scans.iter().filter(|s| s.variables.is_none()).map(|s| s.path.clone()).collect(),
+            variables_unreadable: audit
+                .scans
+                .iter()
+                .filter(|s| s.variables.is_none())
+                .map(|s| s.path.clone())
+                .collect(),
             ci_credentials: super::ci_exposure::credentials(
-                audit.scans.iter().flat_map(|s| s.ci_exposure.iter().map(move |h| (s.path.as_str(), h))),
+                audit
+                    .scans
+                    .iter()
+                    .flat_map(|s| s.ci_exposure.iter().map(move |h| (s.path.as_str(), h))),
             ),
             internal_images: audit.scans.iter().map(|s| s.internal_images).sum(),
             warnings: &audit.warnings,
@@ -608,7 +668,11 @@ fn ci_credentials_section(creds: &[super::ci_exposure::Credential], g: &str) -> 
         creds.len()
     );
     for c in creds.iter().take(SHOWN) {
-        let state = if c.live { badge("HIGH") } else { badge("MEDIUM") };
+        let state = if c.live {
+            badge("HIGH")
+        } else {
+            badge("MEDIUM")
+        };
         let repos: BTreeSet<&str> = c.places.iter().map(|p| p.0.as_str()).collect();
         let mut where_: Vec<String> = c
             .places
@@ -661,7 +725,10 @@ fn ci_variables_section(groups: &[VarGroup], g: &str) -> String {
     use super::security::VarKind;
     const SHOWN: usize = 25;
     let places: usize = groups.iter().map(|v| v.places.len()).sum();
-    let unprotected = groups.iter().filter(|v| v.places.iter().any(|p| !p.2)).count();
+    let unprotected = groups
+        .iter()
+        .filter(|v| v.places.iter().any(|p| !p.2))
+        .count();
     let mut h = format!(
         r#"<h2 style="{H2}">Secrets in CI/CD variables, not masked</h2><div style="{MUTED};margin-bottom:8px">{} distinct values in {places} variables; {unprotected} of them readable from unprotected branches. These are stored correctly — not in the repository — but a job that prints one writes it into the log in full. Masking keeps a value out of job logs; protection keeps it away from pipelines on unprotected branches, which is what stops any developer branch from reading it. One value in several projects is one secret.</div><table style="width:100%;border-collapse:collapse"><tr><th style="{TH}">State</th><th style="{TH}">Name</th><th style="{TH}">Stored in</th></tr>"#,
         groups.len()
@@ -684,7 +751,11 @@ fn ci_variables_section(groups: &[VarGroup], g: &str) -> String {
                 format!(
                     "{}{}{}",
                     esc(&short_repo(repo, g)),
-                    if scope == "*" { String::new() } else { format!(" · {}", esc(scope)) },
+                    if scope == "*" {
+                        String::new()
+                    } else {
+                        format!(" · {}", esc(scope))
+                    },
                     if *protected { "" } else { " (unprotected)" }
                 )
             })
@@ -1016,12 +1087,38 @@ pub(crate) fn render_ci_email(meta: &ReportMeta, d: &Diff) -> String {
             _ => "first run — this list is the baseline".to_string(),
         },
     );
-    let dash = |n: usize| if d.baseline { "–".to_string() } else { n.to_string() };
+    let dash = |n: usize| {
+        if d.baseline {
+            "–".to_string()
+        } else {
+            n.to_string()
+        }
+    };
     h.push_str(r#"<table role="presentation" style="width:100%;border-collapse:separate;border-spacing:6px;margin:14px -6px 0"><tr>"#);
-    h.push_str(&kpi("Live credentials", live.to_string(), "#b91c1c", "distinct values in CI files"));
-    h.push_str(&kpi("New live", dash(new_live.len()), "#c2410c", "since last report"));
-    h.push_str(&kpi("Removed", dash(d.fixed.len()), "#15803d", "rotate if not done"));
-    h.push_str(&kpi("Unmasked variables", meta.ci_variables.len().to_string(), "#1d4ed8", "distinct secret values in CI/CD settings"));
+    h.push_str(&kpi(
+        "Live credentials",
+        live.to_string(),
+        "#b91c1c",
+        "distinct values in CI files",
+    ));
+    h.push_str(&kpi(
+        "New live",
+        dash(new_live.len()),
+        "#c2410c",
+        "since last report",
+    ));
+    h.push_str(&kpi(
+        "Removed",
+        dash(d.fixed.len()),
+        "#15803d",
+        "rotate if not done",
+    ));
+    h.push_str(&kpi(
+        "Unmasked variables",
+        meta.ci_variables.len().to_string(),
+        "#1d4ed8",
+        "distinct secret values in CI/CD settings",
+    ));
     h.push_str("</tr></table>\n");
     if !d.baseline && !d.new.is_empty() {
         h.push_str(&format!(
@@ -1079,10 +1176,11 @@ pub(crate) fn render_ci_email(meta: &ReportMeta, d: &Diff) -> String {
 /// Last run's dependency snapshot. Snapshots from before the split (ADR 079) carry
 /// CI literals: kept, they would read as fixed in the dependency email.
 fn dependency_previous(json: Option<&str>) -> Option<Snapshot> {
-    json.and_then(|j| serde_json::from_str::<Snapshot>(j).ok()).map(|mut p| {
-        p.items.retain(|i| i.ecosystem != CI_LITERAL);
-        p
-    })
+    json.and_then(|j| serde_json::from_str::<Snapshot>(j).ok())
+        .map(|mut p| {
+            p.items.retain(|i| i.ecosystem != CI_LITERAL);
+            p
+        })
 }
 
 /// Why a repository from last week's snapshot will never be rescanned (ADR 083).
@@ -1109,8 +1207,14 @@ impl std::fmt::Display for Retired {
 /// The retirement GitLab confirms for `repo`, if any. `project` is `None` on a 404;
 /// `archived_group` says whether an ancestor group is archived. Anything short of
 /// confirmation (e.g. an answer without the expected fields) keeps the repository.
-pub(crate) fn retire_reason(repo: &str, project: Option<&serde_json::Value>, archived_group: bool) -> Option<Retired> {
-    let Some(p) = project else { return Some(Retired::Deleted) };
+pub(crate) fn retire_reason(
+    repo: &str,
+    project: Option<&serde_json::Value>,
+    archived_group: bool,
+) -> Option<Retired> {
+    let Some(p) = project else {
+        return Some(Retired::Deleted);
+    };
     if p["archived"].as_bool() == Some(true) || archived_group {
         return Some(Retired::Archived);
     }
@@ -1123,8 +1227,11 @@ pub(crate) fn retire_reason(repo: &str, project: Option<&serde_json::Value>, arc
 /// A platform entry from an earlier snapshot that this run's platform check
 /// covers, whatever its name was then (an old host, another runner count), so it
 /// is judged fixed when no longer reported instead of carrying forever.
-pub(crate) fn platform_rescanned(repo: &str, checked: super::dependencies::PlatformChecked) -> bool {
-    use super::dependencies::{platform_kind, PLATFORM_INSTANCE, PLATFORM_RUNNERS};
+pub(crate) fn platform_rescanned(
+    repo: &str,
+    checked: super::dependencies::PlatformChecked,
+) -> bool {
+    use super::dependencies::{PLATFORM_INSTANCE, PLATFORM_RUNNERS, platform_kind};
     match platform_kind(repo) {
         Some(PLATFORM_INSTANCE) => checked.instance,
         Some(PLATFORM_RUNNERS) => checked.runners,
@@ -1144,15 +1251,26 @@ async fn drop_retired(
     let candidates: BTreeSet<String> = snapshots
         .iter()
         .flat_map(|s| s.items.iter().map(|i| &i.repo))
-        .filter(|r| r.contains('/') && super::dependencies::platform_kind(r).is_none() && !scanned.contains(*r))
+        .filter(|r| {
+            r.contains('/')
+                && super::dependencies::platform_kind(r).is_none()
+                && !scanned.contains(*r)
+        })
         .cloned()
         .collect();
     let mut groups: BTreeMap<String, bool> = BTreeMap::new();
     let mut retired = BTreeMap::new();
     for repo in candidates {
-        let project = match client.get::<serde_json::Value>(&format!("/projects/{}", urlencoding::encode(&repo)), &[]).await {
+        let project = match client
+            .get::<serde_json::Value>(&format!("/projects/{}", urlencoding::encode(&repo)), &[])
+            .await
+        {
             Ok(v) => Some(v),
-            Err(crate::error::Error::GitLab { status, .. }) if status == reqwest::StatusCode::NOT_FOUND => None,
+            Err(crate::error::Error::GitLab { status, .. })
+                if status == reqwest::StatusCode::NOT_FOUND =>
+            {
+                None
+            }
             Err(e) => {
                 tracing::warn!("previous snapshot: kept {repo}, state unknown ({e})");
                 continue;
@@ -1167,7 +1285,10 @@ async fn drop_retired(
                     Some(&a) => a,
                     None => {
                         let path = format!("/groups/{}", urlencoding::encode(&group));
-                        let a = client.get::<serde_json::Value>(&path, &[]).await.is_ok_and(|v| v["archived"].as_bool() == Some(true));
+                        let a = client
+                            .get::<serde_json::Value>(&path, &[])
+                            .await
+                            .is_ok_and(|v| v["archived"].as_bool() == Some(true));
                         groups.insert(group, a);
                         a
                     }
@@ -1199,12 +1320,25 @@ pub async fn weekly_report(
     let audit = super::dependencies::collect_audit(client, "", group, max_projects).await?;
     // An unreadable previous snapshot means a baseline week, not a failed report.
     let mut previous = dependency_previous(previous_json);
-    let mut ci_previous: Option<Snapshot> = ci_previous_json.and_then(|j| serde_json::from_str(j).ok());
+    let mut ci_previous: Option<Snapshot> =
+        ci_previous_json.and_then(|j| serde_json::from_str(j).ok());
     let mut scanned: BTreeSet<String> = audit.scans.iter().map(|s| s.path.clone()).collect();
     // The platform answers every run, so its findings can always be judged fixed.
-    scanned.extend(audit.infra.iter().filter(|f| f.files.is_empty()).map(|f| f.repo.clone()));
+    scanned.extend(
+        audit
+            .infra
+            .iter()
+            .filter(|f| f.files.is_empty())
+            .map(|f| f.repo.clone()),
+    );
     if let Some(p) = &previous {
-        scanned.extend(p.items.iter().map(|i| &i.repo).filter(|r| platform_rescanned(r, audit.platform)).cloned());
+        scanned.extend(
+            p.items
+                .iter()
+                .map(|i| &i.repo)
+                .filter(|r| platform_rescanned(r, audit.platform))
+                .cloned(),
+        );
     }
     // Never-rescanned repositories would otherwise carry forever (ADR 083).
     let mut prev: Vec<&mut Snapshot> = previous.iter_mut().chain(ci_previous.iter_mut()).collect();
@@ -1216,17 +1350,22 @@ pub async fn weekly_report(
     ci_items.extend(items_from_unmasked_variables(&audit.scans, today));
     // A repository whose variables could not be read this run is not rescanned for
     // them: its variable items carry over instead of reading as fixed.
-    let unread: BTreeSet<&str> = audit.scans.iter().filter(|s| s.variables.is_none()).map(|s| s.path.as_str()).collect();
+    let unread: BTreeSet<&str> = audit
+        .scans
+        .iter()
+        .filter(|s| s.variables.is_none())
+        .map(|s| s.path.as_str())
+        .collect();
     if let Some(p) = &ci_previous {
-        ci_items.extend(p.items.iter().filter(|i| i.ecosystem == CI_VARIABLE && unread.contains(i.repo.as_str())).cloned());
+        ci_items.extend(
+            p.items
+                .iter()
+                .filter(|i| i.ecosystem == CI_VARIABLE && unread.contains(i.repo.as_str()))
+                .cloned(),
+        );
     }
     let cd = diff(ci_previous.as_ref(), ci_items, &audit.scope, &ci_scanned);
-    let d = diff(
-        previous.as_ref(),
-        items,
-        &audit.scope,
-        &scanned,
-    );
+    let d = diff(previous.as_ref(), items, &audit.scope, &scanned);
     let meta = ReportMeta::from_audit(&audit, &audit.name, today);
     let body = render_email(&meta, &d, false);
     let full = render_email(&meta, &d, true);
@@ -1245,12 +1384,18 @@ pub async fn weekly_report(
         date: today.to_string(),
         scope: audit.scope.clone(),
         scanned: ci_scanned.into_iter().collect(),
-        subject: ci_subject(&audit.name, &cd, meta.ci_credentials.iter().filter(|c| c.live).count(), meta.ci_variables.len()),
+        subject: ci_subject(
+            &audit.name,
+            &cd,
+            meta.ci_credentials.iter().filter(|c| c.live).count(),
+            meta.ci_variables.len(),
+        ),
         urgent_new: ci_new_live(&cd),
         items: cd.open,
     };
     let to_json = |s: &Snapshot| {
-        serde_json::to_string_pretty(s).map_err(|e| crate::error::Error::other(format!("snapshot: {e}")))
+        serde_json::to_string_pretty(s)
+            .map_err(|e| crate::error::Error::other(format!("snapshot: {e}")))
     };
     Ok(WeeklyReport {
         body,
@@ -1293,14 +1438,24 @@ mod tests {
 
     #[test]
     fn build_tooling_is_labelled_and_old_snapshots_still_load() {
-        let mut i = item("acme/web", "loader-utils", "1.4.0", "CRITICAL", false, "2024-10-26");
+        let mut i = item(
+            "acme/web",
+            "loader-utils",
+            "1.4.0",
+            "CRITICAL",
+            false,
+            "2024-10-26",
+        );
         i.build = true;
         assert!(package_cell(&i).contains("· build"));
         assert!(!is_urgent(&i), "build tooling is not runtime exposure");
         let mut old = serde_json::to_value(&i).unwrap();
         old.as_object_mut().unwrap().remove("build");
         let back: Item = serde_json::from_value(old).unwrap();
-        assert!(!back.build, "a snapshot from before the field reads as not-build");
+        assert!(
+            !back.build,
+            "a snapshot from before the field reads as not-build"
+        );
     }
 
     fn snap(date: &str, items: Vec<Item>) -> Snapshot {
@@ -1352,17 +1507,41 @@ mod tests {
     #[test]
     fn retired_repos_need_gitlab_to_confirm() {
         let p = |path: &str, archived: bool| serde_json::json!({"path_with_namespace": path, "archived": archived});
-        assert_eq!(retire_reason("acme/gone", None, false), Some(Retired::Deleted));
-        assert_eq!(retire_reason("acme/old", Some(&p("acme/old", true)), false), Some(Retired::Archived));
-        assert_eq!(retire_reason("acme/lib/x", Some(&p("acme/lib/x", false)), true), Some(Retired::Archived), "archived group");
-        assert_eq!(retire_reason("acme/a/svc", Some(&p("acme/b/svc", false)), false), Some(Retired::Moved));
-        assert_eq!(retire_reason("acme/svc", Some(&p("acme/svc", false)), false), None, "active: carried, not dropped");
-        assert_eq!(retire_reason("acme/svc", Some(&serde_json::json!({})), false), None, "unreadable answer keeps it");
+        assert_eq!(
+            retire_reason("acme/gone", None, false),
+            Some(Retired::Deleted)
+        );
+        assert_eq!(
+            retire_reason("acme/old", Some(&p("acme/old", true)), false),
+            Some(Retired::Archived)
+        );
+        assert_eq!(
+            retire_reason("acme/lib/x", Some(&p("acme/lib/x", false)), true),
+            Some(Retired::Archived),
+            "archived group"
+        );
+        assert_eq!(
+            retire_reason("acme/a/svc", Some(&p("acme/b/svc", false)), false),
+            Some(Retired::Moved)
+        );
+        assert_eq!(
+            retire_reason("acme/svc", Some(&p("acme/svc", false)), false),
+            None,
+            "active: carried, not dropped"
+        );
+        assert_eq!(
+            retire_reason("acme/svc", Some(&serde_json::json!({})), false),
+            None,
+            "unreadable answer keeps it"
+        );
     }
 
     /// A one-thread fake GitLab: answers each request by path, 404 otherwise,
     /// 500 for paths listed as failing. Offline; std only.
-    fn fake_gitlab(routes: Vec<(&'static str, serde_json::Value)>, failing: Vec<&'static str>) -> String {
+    fn fake_gitlab(
+        routes: Vec<(&'static str, serde_json::Value)>,
+        failing: Vec<&'static str>,
+    ) -> String {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -1378,13 +1557,26 @@ mod tests {
                 while reader.read_line(&mut h).is_ok_and(|n| n > 2) {
                     h.clear();
                 }
-                let path = line.split_whitespace().nth(1).unwrap_or("").split('?').next().unwrap_or("").to_string();
+                let path = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .split('?')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
                 let (status, body) = if failing.iter().any(|f| path.ends_with(f)) {
-                    ("500 Internal Server Error", r#"{"message":"boom"}"#.to_string())
+                    (
+                        "500 Internal Server Error",
+                        r#"{"message":"boom"}"#.to_string(),
+                    )
                 } else if let Some((_, v)) = routes.iter().find(|(r, _)| path.ends_with(r)) {
                     ("200 OK", v.to_string())
                 } else {
-                    ("404 Not Found", r#"{"message":"404 Not Found"}"#.to_string())
+                    (
+                        "404 Not Found",
+                        r#"{"message":"404 Not Found"}"#.to_string(),
+                    )
                 };
                 let _ = write!(
                     &stream,
@@ -1410,12 +1602,46 @@ mod tests {
             ],
             vec!["/projects/acme%2Fflaky"],
         );
-        let inst = crate::config::GitLabInstance { name: "t".into(), url, token: "t".into() };
+        let inst = crate::config::GitLabInstance {
+            name: "t".into(),
+            url,
+            token: "t".into(),
+        };
         let client = crate::client::GitLabClient::new(&inst).unwrap();
-        let repos = ["acme/old", "acme/a/svc", "acme/lib/x", "acme/gone", "acme/live", "acme/flaky", "acme/scanned", "GitLab runners (2)"];
-        let mut dep = snap("2026-01-05", repos.iter().map(|r| item(r, "pkg", "1.0.0", "HIGH", true, "2026-01-05")).collect());
-        let mut ci = snap("2026-01-05", vec![item("acme/old", "other", "1.0.0", "HIGH", true, "2026-01-05")]);
-        let dropped = drop_retired(&client, &mut [&mut dep, &mut ci], &scanned(&["acme/scanned"])).await;
+        let repos = [
+            "acme/old",
+            "acme/a/svc",
+            "acme/lib/x",
+            "acme/gone",
+            "acme/live",
+            "acme/flaky",
+            "acme/scanned",
+            "GitLab runners (2)",
+        ];
+        let mut dep = snap(
+            "2026-01-05",
+            repos
+                .iter()
+                .map(|r| item(r, "pkg", "1.0.0", "HIGH", true, "2026-01-05"))
+                .collect(),
+        );
+        let mut ci = snap(
+            "2026-01-05",
+            vec![item(
+                "acme/old",
+                "other",
+                "1.0.0",
+                "HIGH",
+                true,
+                "2026-01-05",
+            )],
+        );
+        let dropped = drop_retired(
+            &client,
+            &mut [&mut dep, &mut ci],
+            &scanned(&["acme/scanned"]),
+        )
+        .await;
         let expect: BTreeMap<String, Retired> = [
             ("acme/a/svc", Retired::Moved),
             ("acme/gone", Retired::Deleted),
@@ -1427,17 +1653,35 @@ mod tests {
         .collect();
         assert_eq!(dropped, expect);
         let left: Vec<&str> = dep.items.iter().map(|i| i.repo.as_str()).collect();
-        assert_eq!(left, ["acme/live", "acme/flaky", "acme/scanned", "GitLab runners (2)"], "active, unknown (500), scanned and platform entries stay");
+        assert_eq!(
+            left,
+            [
+                "acme/live",
+                "acme/flaky",
+                "acme/scanned",
+                "GitLab runners (2)"
+            ],
+            "active, unknown (500), scanned and platform entries stay"
+        );
         assert!(ci.items.is_empty(), "every snapshot passed in is pruned");
     }
 
     #[test]
     fn urgent_new_is_none_on_baseline_and_counts_new_advisories() {
-        let base = Diff { baseline: true, ..Default::default() };
+        let base = Diff {
+            baseline: true,
+            ..Default::default()
+        };
         assert_eq!(base.urgent_new(), None);
         let d = Diff {
-            new: vec![item("acme/a", "p", "1", "HIGH", true, "2026-01-05"), item("acme/a", "q", "1", "LOW", true, "2026-01-05")],
-            new_advisories: vec![(item("acme/b", "r", "1", "CRITICAL", true, "2026-01-05"), vec!["X".into()])],
+            new: vec![
+                item("acme/a", "p", "1", "HIGH", true, "2026-01-05"),
+                item("acme/a", "q", "1", "LOW", true, "2026-01-05"),
+            ],
+            new_advisories: vec![(
+                item("acme/b", "r", "1", "CRITICAL", true, "2026-01-05"),
+                vec!["X".into()],
+            )],
             ..Default::default()
         };
         assert_eq!(d.urgent_new(), Some(2));
@@ -1446,11 +1690,32 @@ mod tests {
     #[test]
     fn platform_entries_are_judged_only_when_the_platform_answered() {
         use super::super::dependencies::PlatformChecked;
-        let both = PlatformChecked { instance: true, runners: true };
-        assert!(platform_rescanned("GitLab instance (old.example.com)", both), "renamed host: judged, not carried");
-        assert!(platform_rescanned("GitLab runners (3)", both), "another runner count: judged");
-        assert!(!platform_rescanned("GitLab runners (3)", PlatformChecked { instance: true, runners: false }), "no runner list: carried");
-        assert!(!platform_rescanned("GitLab instance (x)", PlatformChecked::default()), "instance unreachable: carried");
+        let both = PlatformChecked {
+            instance: true,
+            runners: true,
+        };
+        assert!(
+            platform_rescanned("GitLab instance (old.example.com)", both),
+            "renamed host: judged, not carried"
+        );
+        assert!(
+            platform_rescanned("GitLab runners (3)", both),
+            "another runner count: judged"
+        );
+        assert!(
+            !platform_rescanned(
+                "GitLab runners (3)",
+                PlatformChecked {
+                    instance: true,
+                    runners: false
+                }
+            ),
+            "no runner list: carried"
+        );
+        assert!(
+            !platform_rescanned("GitLab instance (x)", PlatformChecked::default()),
+            "instance unreachable: carried"
+        );
         assert!(!platform_rescanned("acme/svc", both));
     }
 
@@ -1658,7 +1923,10 @@ mod tests {
         );
         // Gmail strips the `background:` shorthand (badges went white-on-white);
         // only `background-color` survives.
-        assert!(!html.contains("background:"), "use background-color, never the shorthand");
+        assert!(
+            !html.contains("background:"),
+            "use background-color, never the shorthand"
+        );
         assert!(!html.contains("<script>"), "package names are escaped");
         assert!(html.contains("open 4 wk"), "lodash first seen 4 weeks ago");
         assert!(html.contains("Fixed since 2024-10-19"));
@@ -1704,10 +1972,21 @@ mod tests {
             product: "nodejs".into(),
             version: "16".into(),
             what: "node:16".into(),
-            verdict: super::super::infra::Verdict { severity: "HIGH", note: "16 reached end of life".into(), fix: "→ 22".into() },
+            verdict: super::super::infra::Verdict {
+                severity: "HIGH",
+                note: "16 reached end of life".into(),
+                fix: "→ 22".into(),
+            },
         };
         let items = items_from_infra(&[f], "2024-10-26");
-        assert_eq!((items[0].ecosystem.as_str(), items[0].package.as_str(), items[0].runtime), ("end of life", "nodejs", true));
+        assert_eq!(
+            (
+                items[0].ecosystem.as_str(),
+                items[0].package.as_str(),
+                items[0].runtime
+            ),
+            ("end of life", "nodejs", true)
+        );
         assert!(is_urgent(&items[0]), "a runtime past end of life is urgent");
         // Next week the image moved to 22: the EOL item is fixed.
         let prev = snap("2024-10-26", items);
@@ -1733,14 +2012,31 @@ mod tests {
             ci_exposure: hits,
             ..Default::default()
         };
-        let items = items_from_ci_exposure(&[scan(vec![hit(30, false), hit(30, false)])], "2024-10-07");
+        let items =
+            items_from_ci_exposure(&[scan(vec![hit(30, false), hit(30, false)])], "2024-10-07");
         assert_eq!(items.len(), 1, "one key, one item");
-        assert_eq!((items[0].ecosystem.as_str(), items[0].package.as_str(), items[0].version.as_str()), ("CI secret", ".gitlab-ci.yml · DEPLOY_PASSWORD", "active"));
-        assert!(is_urgent(&items[0]), "a live secret in CI is urgent: it trips the mid-week alert");
+        assert_eq!(
+            (
+                items[0].ecosystem.as_str(),
+                items[0].package.as_str(),
+                items[0].version.as_str()
+            ),
+            ("CI secret", ".gitlab-ci.yml · DEPLOY_PASSWORD", "active")
+        );
+        assert!(
+            is_urgent(&items[0]),
+            "a live secret in CI is urgent: it trips the mid-week alert"
+        );
         // Moving the line keeps the key; commenting it out lowers it.
-        assert_eq!(items_from_ci_exposure(&[scan(vec![hit(44, false)])], "x")[0].key(), items[0].key());
+        assert_eq!(
+            items_from_ci_exposure(&[scan(vec![hit(44, false)])], "x")[0].key(),
+            items[0].key()
+        );
         let c = &items_from_ci_exposure(&[scan(vec![hit(30, true)])], "x")[0];
-        assert_eq!((c.version.as_str(), c.severity.as_str()), ("commented out", "MEDIUM"));
+        assert_eq!(
+            (c.version.as_str(), c.severity.as_str()),
+            ("commented out", "MEDIUM")
+        );
         assert!(!is_urgent(c));
     }
 
@@ -1748,21 +2044,51 @@ mod tests {
     fn ci_email_groups_credentials_by_value_and_never_shows_one() {
         use super::super::ci_exposure::{credentials, find_secrets};
         let value: String = "k9".repeat(10);
-        let a = find_secrets(".gitlab-ci.yml", &format!("variables:\n  STORE_PASSWORD: {value}\n"));
-        let b = find_secrets("ci/release.yml", &format!("  - export UPLOAD_PASSWORD={value}\n"));
+        let a = find_secrets(
+            ".gitlab-ci.yml",
+            &format!("variables:\n  STORE_PASSWORD: {value}\n"),
+        );
+        let b = find_secrets(
+            "ci/release.yml",
+            &format!("  - export UPLOAD_PASSWORD={value}\n"),
+        );
         let mut m = meta("2024-10-21");
-        m.ci_credentials = credentials(a.iter().map(|h| ("acme/desktop", h)).chain(b.iter().map(|h| ("acme/netkit", h))));
-        let mut gone = item("acme/web", ".gitlab-ci.yml · WEBHOOK_TOKEN", "active", "HIGH", true, "2024-10-07");
+        m.ci_credentials = credentials(
+            a.iter()
+                .map(|h| ("acme/desktop", h))
+                .chain(b.iter().map(|h| ("acme/netkit", h))),
+        );
+        let mut gone = item(
+            "acme/web",
+            ".gitlab-ci.yml · WEBHOOK_TOKEN",
+            "active",
+            "HIGH",
+            true,
+            "2024-10-07",
+        );
         gone.ecosystem = "CI secret".into();
-        let d = Diff { previous_date: Some("2024-10-14".into()), fixed: vec![(gone, None)], ..Default::default() };
+        let d = Diff {
+            previous_date: Some("2024-10-14".into()),
+            fixed: vec![(gone, None)],
+            ..Default::default()
+        };
         let html = render_ci_email(&m, &d);
-        assert!(!render_email(&m, &d, true).contains("STORE_PASSWORD"), "the dependency email carries none of it");
+        assert!(
+            !render_email(&m, &d, true).contains("STORE_PASSWORD"),
+            "the dependency email carries none of it"
+        );
         assert!(html.contains("1 distinct credentials in 2 places, 1 of them live"));
         assert!(html.contains("STORE_PASSWORD, UPLOAD_PASSWORD"));
         assert!(html.contains("same value in 2 places across 2 repos — one rotation"));
         assert!(html.contains("No longer in the file") && html.contains("WEBHOOK_TOKEN"));
-        assert_eq!(ci_subject("acme", &d, 1, 0), "CI credentials — acme: nothing new live · 1 live · 1 removed");
-        assert!(!html.contains(&value), "no credential value reaches the email");
+        assert_eq!(
+            ci_subject("acme", &d, 1, 0),
+            "CI credentials — acme: nothing new live · 1 live · 1 removed"
+        );
+        assert!(
+            !html.contains(&value),
+            "no credential value reaches the email"
+        );
     }
 
     #[test]
@@ -1775,16 +2101,29 @@ mod tests {
             variables: Some(unmasked_secret(&v).into_iter().collect()),
             ..Default::default()
         };
-        let scans = vec![scan("acme/web", var("DNS_API_TOKEN", false)), scan("acme/api", var("DNS_API_TOKEN", true))];
+        let scans = vec![
+            scan("acme/web", var("DNS_API_TOKEN", false)),
+            scan("acme/api", var("DNS_API_TOKEN", true)),
+        ];
         let mut m = meta("2024-10-21");
         m.ci_variables = variable_groups(&scans);
         m.variables_unreadable = vec!["acme/legacy".into()];
-        assert_eq!(m.ci_variables.len(), 1, "one token stored twice is one secret");
+        assert_eq!(
+            m.ci_variables.len(),
+            1,
+            "one token stored twice is one secret"
+        );
         let items = items_from_unmasked_variables(&scans, "2024-10-21");
         assert_eq!((items.len(), items[0].severity.as_str()), (2, "MEDIUM"));
-        let d = Diff { baseline: true, open: items, ..Default::default() };
+        let d = Diff {
+            baseline: true,
+            open: items,
+            ..Default::default()
+        };
         let html = render_ci_email(&m, &d);
-        assert!(html.contains("1 distinct values in 2 variables; 1 of them readable from unprotected branches"));
+        assert!(html.contains(
+            "1 distinct values in 2 variables; 1 of them readable from unprotected branches"
+        ));
         assert!(html.contains("same value in 2 projects") && html.contains("web (unprotected)"));
         assert!(html.contains("variables of 1 repos could not be read"));
         assert!(!html.contains(&token), "no value reaches the email");
@@ -1792,12 +2131,30 @@ mod tests {
 
     #[test]
     fn snapshots_from_before_the_split_do_not_report_ci_literals_as_fixed() {
-        let mut ci = item("acme/app", ".gitlab-ci.yml · DEPLOY_PASSWORD", "active", "HIGH", true, "2024-10-07");
+        let mut ci = item(
+            "acme/app",
+            ".gitlab-ci.yml · DEPLOY_PASSWORD",
+            "active",
+            "HIGH",
+            true,
+            "2024-10-07",
+        );
         ci.ecosystem = CI_LITERAL.into();
-        let old = snap("2024-10-14", vec![ci, item("acme/app", "x", "1", "HIGH", true, "2024-10-07")]);
+        let old = snap(
+            "2024-10-14",
+            vec![ci, item("acme/app", "x", "1", "HIGH", true, "2024-10-07")],
+        );
         let prev = dependency_previous(Some(&serde_json::to_string(&old).unwrap())).unwrap();
-        let d = diff(Some(&prev), vec![item("acme/app", "x", "1", "HIGH", true, "2024-10-21")], &old.scope, &scanned(&["acme/app"]));
-        assert!(d.fixed.is_empty(), "a CI literal moved to its own email is not a fix");
+        let d = diff(
+            Some(&prev),
+            vec![item("acme/app", "x", "1", "HIGH", true, "2024-10-21")],
+            &old.scope,
+            &scanned(&["acme/app"]),
+        );
+        assert!(
+            d.fixed.is_empty(),
+            "a CI literal moved to its own email is not a fix"
+        );
     }
 
     #[test]

@@ -40,7 +40,6 @@ pub async fn list_pipelines(
 /// Rendering half of [`list_pipelines`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_list_pipelines(source: &str, pipelines: Vec<Value>) -> String {
-
     if pipelines.is_empty() {
         return "No pipelines found.".to_string();
     }
@@ -843,10 +842,7 @@ pub async fn get_pipeline(
     // Failed before creating a single job: no log, and REST only carries
     // `yaml_errors`. Other causes (a blocked user, missing permission, an instance
     // or compliance policy) are recorded only as GraphQL `failureReason`.
-    if jobs.is_empty()
-        && status == "failed"
-        && p["yaml_errors"].as_str().unwrap_or("").is_empty()
-    {
+    if jobs.is_empty() && status == "failed" && p["yaml_errors"].as_str().unwrap_or("").is_empty() {
         parts.push(zero_job_reason(client, &encoded, &p).await);
     }
 
@@ -1488,9 +1484,9 @@ pub async fn create_pipeline(
         .await
     {
         Ok(p) => Ok(render_created_pipeline(project_id, &p, &vars)),
-        Err(Error::GitLab { status, message }) if status.as_u16() == 400 => {
-            Err(Error::user_input(explain_refused_pipeline(ref_name, &message)))
-        }
+        Err(Error::GitLab { status, message }) if status.as_u16() == 400 => Err(Error::user_input(
+            explain_refused_pipeline(ref_name, &message),
+        )),
         Err(e) => Err(e),
     }
 }
@@ -1513,7 +1509,11 @@ pub(crate) fn render_created_pipeline(
     );
     if !vars.is_empty() {
         let keys: Vec<&str> = vars.keys().map(String::as_str).collect();
-        let _ = write!(out, "\nVariables: `{}` (values not shown)", keys.join("`, `"));
+        let _ = write!(
+            out,
+            "\nVariables: `{}` (values not shown)",
+            keys.join("`, `")
+        );
     }
     if let Some(url) = p["web_url"].as_str() {
         let _ = write!(out, "\nURL: {url}");
@@ -1592,7 +1592,6 @@ pub async fn get_mr_pipelines(
 /// Rendering half of [`get_mr_pipelines`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_mr_pipelines(mr_iid: u64, pipelines: Vec<Value>) -> String {
-
     if pipelines.is_empty() {
         return format!("No pipelines found for MR !{mr_iid}.");
     }
@@ -1784,7 +1783,6 @@ pub async fn get_ci_variables(client: &GitLabClient, project_id: &str) -> Result
 /// Rendering half of [`get_ci_variables`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_ci_variables(variables: Vec<Value>) -> String {
-
     if variables.is_empty() {
         return "No CI/CD variables found.".to_string();
     }
@@ -1816,10 +1814,10 @@ pub(crate) fn render_get_ci_variables(variables: Vec<Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        error_signature, failure_class, grep_lines, http_status, human_secs, is_automated_source,
-        normalize_signature, pipeline_end_ts, redact_log, render_runner_check, render_schedules,
-        render_variable, strip_ansi, wall_clock_secs, render_created_pipeline, valid_variable_key,
-        explain_refused_pipeline, render_lint, render_ci_lint,
+        error_signature, explain_refused_pipeline, failure_class, grep_lines, http_status,
+        human_secs, is_automated_source, normalize_signature, pipeline_end_ts, redact_log,
+        render_ci_lint, render_created_pipeline, render_lint, render_runner_check,
+        render_schedules, render_variable, strip_ansi, valid_variable_key, wall_clock_secs,
     };
 
     #[test]
@@ -1882,7 +1880,10 @@ mod tests {
         // Bodies are encoded at run time as well: no key- or cert-shaped blob in the tree.
         use base64::Engine as _;
         let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
-        let (key_body, cert_body) = (b64(&"fixture key body ".repeat(4)), b64(&"fixture cert body ".repeat(4)));
+        let (key_body, cert_body) = (
+            b64(&"fixture key body ".repeat(4)),
+            b64(&"fixture cert body ".repeat(4)),
+        );
         let log = format!(
             "+ export 'ENVIRONMENT=prod'\n{}\n{key_body}\n{}\n{{\"SERVICE_CA_CRT\":\"{cert_body}\"}}\n",
             armour("BEGIN"),
@@ -1898,14 +1899,8 @@ mod tests {
             out.contains("<redacted PEM block>"),
             "PEM body must not survive"
         );
-        assert!(
-            !out.contains(&key_body[..24]),
-            "key body leaked: {out}"
-        );
-        assert!(
-            !out.contains(&cert_body[..24]),
-            "cert body leaked: {out}"
-        );
+        assert!(!out.contains(&key_body[..24]), "key body leaked: {out}");
+        assert!(!out.contains(&cert_body[..24]), "cert body leaked: {out}");
         assert!(!out.contains(&fake_pat), "PAT shape leaked: {out}");
         // Non-secret context is preserved — a redactor that eats the log is useless.
         assert!(
@@ -2293,19 +2288,30 @@ mod tests {
             &vars,
         );
         assert!(out.contains("#7") && out.contains("`DEPLOY_ENV`") && !out.contains("s3cr3t"));
-        assert!(valid_variable_key("REPORT_1") && !valid_variable_key("A-B") && !valid_variable_key(""));
+        assert!(
+            valid_variable_key("REPORT_1") && !valid_variable_key("A-B") && !valid_variable_key("")
+        );
     }
 
     #[test]
     fn refused_pipeline_says_rules_from_config_from_ref() {
-        let rules = explain_refused_pipeline("main", "Pipeline will not run for the selected trigger. The rules configuration prevented any jobs from being added to the pipeline.");
+        let rules = explain_refused_pipeline(
+            "main",
+            "Pipeline will not run for the selected trigger. The rules configuration prevented any jobs from being added to the pipeline.",
+        );
         assert!(rules.contains("rules") && rules.contains("variable"));
-        let cfg = explain_refused_pipeline("main", "jobs:build:script config should be a string or a nested array of strings up to 10 levels deep");
+        let cfg = explain_refused_pipeline(
+            "main",
+            "jobs:build:script config should be a string or a nested array of strings up to 10 levels deep",
+        );
         assert!(cfg.contains("invalid"));
         let r = explain_refused_pipeline("nope", "Reference not found");
         assert!(r.contains("does not exist"));
         // GitLab 18 wording, as JSON: rules, not an invalid file, and no braces.
-        let empty = explain_refused_pipeline("main", r#"{"base":["The resulting pipeline would have been empty. Review the rules configuration for the relevant jobs."]}"#);
+        let empty = explain_refused_pipeline(
+            "main",
+            r#"{"base":["The resulting pipeline would have been empty. Review the rules configuration for the relevant jobs."]}"#,
+        );
         assert!(empty.contains("No job's `rules` matched") && !empty.contains("invalid"));
         assert!(!empty.contains("{\"base\""), "raw JSON leaked: {empty}");
     }
@@ -2316,9 +2322,19 @@ mod tests {
         let bad = json!({"valid": false, "errors": ["jobs:build:script config should be a string or a nested array of strings up to 10 levels deep"], "warnings": ["w"], "includes": []});
         let out = render_ci_lint("`feature`", &bad);
         assert!(out.starts_with("**CI Lint — `feature`:** ❌ 1 error(s)"));
-        assert!(out.contains("- jobs:build:script") && out.contains("⚠️ w") && out.contains("quote the whole line"));
-        let ok = render_ci_lint("`main`", &json!({"valid": true, "errors": [], "warnings": [], "includes": [{}, {}]}));
-        assert_eq!(ok, "**CI Lint — `main`:** valid ✅\n_2 included file(s) resolved._");
+        assert!(
+            out.contains("- jobs:build:script")
+                && out.contains("⚠️ w")
+                && out.contains("quote the whole line")
+        );
+        let ok = render_ci_lint(
+            "`main`",
+            &json!({"valid": true, "errors": [], "warnings": [], "includes": [{}, {}]}),
+        );
+        assert_eq!(
+            ok,
+            "**CI Lint — `main`:** valid ✅\n_2 included file(s) resolved._"
+        );
     }
 
     #[test]
@@ -2327,7 +2343,9 @@ mod tests {
         let bad = json!({"valid": false, "errors": ["jobs:build:script config should be a string or a nested array of strings up to 10 levels deep"], "warnings": []});
         let out = render_lint(Some(&bad));
         assert!(out.contains("1 error(s)") && out.contains("- jobs:build:script"));
-        let ok = render_lint(Some(&json!({"valid": true, "errors": [], "warnings": ["w1"]})));
+        let ok = render_lint(Some(
+            &json!({"valid": true, "errors": [], "warnings": ["w1"]}),
+        ));
         assert!(ok.contains("not the cause") && ok.contains("⚠️ w1"));
         assert!(render_lint(None).contains("unavailable"));
     }
@@ -2354,7 +2372,11 @@ mod tests {
     fn assignment_redaction_measures_the_unquoted_value_and_starts_at_eight() {
         // Seven characters stay visible, eight are redacted — quotes do not count.
         let seven = ["PASSWORD=\"", "abcdefg", "\""].concat();
-        assert_eq!(redact_log(&seven), seven, "quoted seven-character value stays visible");
+        assert_eq!(
+            redact_log(&seven),
+            seven,
+            "quoted seven-character value stays visible"
+        );
         let eight = ["PASSWORD=", "abcdefgh"].concat();
         assert!(!redact_log(&eight).contains("abcdefgh"));
         let single = ["TOKEN='", "abcdefg", "'"].concat();
@@ -2363,7 +2385,10 @@ mod tests {
 
     #[test]
     fn region_and_tier_values_are_shown_as_identifiers() {
-        assert_eq!(render_variable("AWS_REGION", "eu-west-1"), "- `AWS_REGION` = `eu-west-1`");
+        assert_eq!(
+            render_variable("AWS_REGION", "eu-west-1"),
+            "- `AWS_REGION` = `eu-west-1`"
+        );
         assert_eq!(render_variable("TIER", "gold"), "- `TIER` = `gold`");
         assert_eq!(render_variable("DEPLOY_ID", "42"), "- `DEPLOY_ID` = `42`");
     }
@@ -2403,7 +2428,10 @@ async fn zero_job_reason(client: &GitLabClient, encoded: &str, p: &Value) -> Str
     };
     if let (true, Some(sha)) = (lint_worthy, p["sha"].as_str()) {
         let lint: Result<Value> = client
-            .get(&format!("/projects/{encoded}/ci/lint"), &[("content_ref", sha)])
+            .get(
+                &format!("/projects/{encoded}/ci/lint"),
+                &[("content_ref", sha)],
+            )
             .await;
         out.push_str(&render_lint(lint.ok().as_ref()));
     }
@@ -2435,7 +2463,10 @@ pub async fn lint_ci_config(
         }
     };
     let l: Value = client
-        .get(&format!("/projects/{enc}/ci/lint"), &[("content_ref", r.as_str())])
+        .get(
+            &format!("/projects/{enc}/ci/lint"),
+            &[("content_ref", r.as_str())],
+        )
         .await?;
     Ok(render_ci_lint(&format!("`{r}`"), &l))
 }
@@ -2459,7 +2490,11 @@ pub(crate) fn render_ci_lint(target: &str, l: &Value) -> String {
     if let Some(n) = l["includes"].as_array().map(Vec::len).filter(|n| *n > 0) {
         let _ = write!(out, "\n_{n} included file(s) resolved._");
     }
-    if !valid && errors.iter().any(|e| e.contains("should be a string or a nested array")) {
+    if !valid
+        && errors
+            .iter()
+            .any(|e| e.contains("should be a string or a nested array"))
+    {
         out.push_str("\n_Hint: an unquoted script line containing `: ` (e.g. a `KEY: value` header) is read as a YAML mapping — quote the whole line._");
     }
     out
@@ -2474,9 +2509,15 @@ fn render_lint(lint: Option<&Value>) -> String {
     let warnings = crate::tools::projects::str_list(&l["warnings"]);
     let mut out = String::new();
     if l["valid"].as_bool() == Some(true) && errors.is_empty() {
-        out.push_str("\n**CI Lint at this commit:** valid — the configuration itself is not the cause.");
+        out.push_str(
+            "\n**CI Lint at this commit:** valid — the configuration itself is not the cause.",
+        );
     } else if !errors.is_empty() {
-        let _ = write!(out, "\n**CI Lint at this commit — {} error(s):**", errors.len());
+        let _ = write!(
+            out,
+            "\n**CI Lint at this commit — {} error(s):**",
+            errors.len()
+        );
         for e in &errors {
             let _ = write!(out, "\n- {e}");
         }

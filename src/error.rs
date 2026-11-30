@@ -49,7 +49,10 @@ pub(crate) fn chain_message(top: &str, causes: &[String]) -> String {
     let mut seen: Vec<&str> = Vec::new();
     for c in causes.iter().rev() {
         let c = c.trim();
-        if !c.is_empty() && !seen.iter().any(|s| s.contains(c) || c.contains(*s)) && !top.contains(c) {
+        if !c.is_empty()
+            && !seen.iter().any(|s| s.contains(c) || c.contains(*s))
+            && !top.contains(c)
+        {
             seen.push(c);
         }
     }
@@ -221,7 +224,10 @@ mod tests {
         assert!(all_down.take::<u8>(Err(refused())).is_none());
         let err = all_down.finish("user lookups").unwrap_err();
         assert!(err.to_string().contains("all 2 user lookups failed"));
-        assert!(!err.is_user_error(), "an outage is a real error, not the caller's");
+        assert!(
+            !err.is_user_error(),
+            "an outage is a real error, not the caller's"
+        );
 
         let mut partial = FanOut::default();
         assert_eq!(partial.take(Ok(7)), Some(7));
@@ -242,13 +248,20 @@ mod tests {
         answered.absorb(other);
         answered.take::<u8>(Err(refused()));
         let w = answered.finish("x").unwrap().expect("partial");
-        assert!(w.contains("1 of 3 x failed"), "absorbed successes count too: {w}");
+        assert!(
+            w.contains("1 of 3 x failed"),
+            "absorbed successes count too: {w}"
+        );
 
         // "Not found" is an answer, not an outage.
         let mut missing = FanOut::default();
         missing.take::<u8>(Err(gitlab(404)));
         assert_eq!(missing.finish("x").unwrap(), None);
-        assert_eq!(FanOut::default().finish("x").unwrap(), None, "no lookups, nothing to report");
+        assert_eq!(
+            FanOut::default().finish("x").unwrap(),
+            None,
+            "no lookups, nothing to report"
+        );
     }
 
     #[test]
@@ -281,4 +294,3 @@ mod chain_tests {
         assert_eq!(chain_message(top, &[]), top);
     }
 }
-

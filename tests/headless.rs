@@ -4,7 +4,7 @@
 //! analytics log and teams file never touch the real one.
 
 use gl_mcp::config::{Config, GitLabInstance};
-use gl_mcp::headless::{run, EXIT_OK, EXIT_TOOL_ERROR, EXIT_USAGE};
+use gl_mcp::headless::{EXIT_OK, EXIT_TOOL_ERROR, EXIT_USAGE, run};
 use serde_json::Value;
 
 fn isolate_home() {
@@ -41,8 +41,19 @@ fn config(read_only: bool, disabled: &[&str]) -> Config {
 async fn cli(args: &[&str], cfg: Config, stdin: &str) -> (i32, String, String) {
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&args, cfg, &mut std::io::Cursor::new(stdin.to_string()), &mut out, &mut err).await;
-    (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
+    let code = run(
+        &args,
+        cfg,
+        &mut std::io::Cursor::new(stdin.to_string()),
+        &mut out,
+        &mut err,
+    )
+    .await;
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -52,8 +63,15 @@ async fn headless_lists_calls_types_and_gates_like_a_client() {
     // tools: every registered tool, sorted, one per line.
     let (code, out, _) = cli(&["tools"], config(false, &[]), "").await;
     assert_eq!(code, EXIT_OK);
-    let names: Vec<&str> = out.lines().map(|l| l.split_whitespace().next().unwrap()).collect();
-    assert!(names.len() >= 100, "full toolset listed (got {})", names.len());
+    let names: Vec<&str> = out
+        .lines()
+        .map(|l| l.split_whitespace().next().unwrap())
+        .collect();
+    assert!(
+        names.len() >= 100,
+        "full toolset listed (got {})",
+        names.len()
+    );
     assert!(names.windows(2).all(|w| w[0] <= w[1]), "sorted");
     assert!(names.contains(&"delete_project") && names.contains(&"list_rules"));
 
@@ -74,7 +92,13 @@ async fn headless_lists_calls_types_and_gates_like_a_client() {
     // GitLab unreachable: the tool runs and reports an error — exit 1, not 2.
     // The integer argument went over the wire as an integer (else: usage error).
     let (code, out, _) = cli(
-        &["run", "get_pipeline", "project_id=g/p", "--json", "pipeline_id=12"],
+        &[
+            "run",
+            "get_pipeline",
+            "project_id=g/p",
+            "--json",
+            "pipeline_id=12",
+        ],
         config(false, &[]),
         "",
     )
@@ -86,20 +110,36 @@ async fn headless_lists_calls_types_and_gates_like_a_client() {
 
     // --args from stdin, pairs override it.
     let (code, out, _) = cli(
-        &["run", "get_pipeline", "--args", "-", "pipeline_id=7", "--json"],
+        &[
+            "run",
+            "get_pipeline",
+            "--args",
+            "-",
+            "pipeline_id=7",
+            "--json",
+        ],
         config(false, &[]),
         r#"{"project_id": "g/p", "pipeline_id": 1}"#,
     )
     .await;
     assert_eq!(code, EXIT_TOOL_ERROR);
-    assert_eq!(serde_json::from_str::<Value>(out.trim()).unwrap()["args"]["pipeline_id"], 7);
+    assert_eq!(
+        serde_json::from_str::<Value>(out.trim()).unwrap()["args"]["pipeline_id"],
+        7
+    );
 
     // Usage errors: exit 2 with a message on stderr, nothing on stdout.
     for (args, needle) in [
         (vec!["run", "no_such_tool"], "unknown tool"),
         (vec!["run", "get_pipeline", "projct_id=g/p"], "it takes:"),
-        (vec!["run", "get_pipeline", "project_id=g/p"], "needs pipeline_id"),
-        (vec!["run", "get_pipeline", "project_id=g/p", "pipeline_id=x"], "whole number"),
+        (
+            vec!["run", "get_pipeline", "project_id=g/p"],
+            "needs pipeline_id",
+        ),
+        (
+            vec!["run", "get_pipeline", "project_id=g/p", "pipeline_id=x"],
+            "whole number",
+        ),
         (vec!["run"], "usage:"),
         (vec!["tools", "--verbose"], "usage:"),
     ] {
@@ -111,7 +151,12 @@ async fn headless_lists_calls_types_and_gates_like_a_client() {
 
     // Gating is the server's: under read-only a write tool does not exist, and a
     // disabled tool is gone too.
-    let (code, _, err) = cli(&["run", "delete_project", "project_id=g/p"], config(true, &[]), "").await;
+    let (code, _, err) = cli(
+        &["run", "delete_project", "project_id=g/p"],
+        config(true, &[]),
+        "",
+    )
+    .await;
     assert_eq!(code, EXIT_USAGE);
     assert!(err.contains("GITLAB_READ_ONLY"));
     let (_, out, _) = cli(&["tools"], config(true, &["list_rules"]), "").await;

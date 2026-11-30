@@ -246,7 +246,9 @@ async fn serve_http(config: Config, host: &str, port: u16) -> anyhow::Result<()>
     let session_manager = Arc::new(LocalSessionManager::default());
     let http_config = match &policy.allowed_hosts {
         None => StreamableHttpServerConfig::default(),
-        Some(hosts) if hosts.is_empty() => StreamableHttpServerConfig::default().disable_allowed_hosts(),
+        Some(hosts) if hosts.is_empty() => {
+            StreamableHttpServerConfig::default().disable_allowed_hosts()
+        }
         Some(hosts) => StreamableHttpServerConfig::default().with_allowed_hosts(hosts.clone()),
     };
 
@@ -281,7 +283,11 @@ async fn serve_http(config: Config, host: &str, port: u16) -> anyhow::Result<()>
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!(
         "gl-mcp: serving HTTP on http://{addr}/mcp ({})",
-        if policy.token.is_some() { "bearer token required" } else { "loopback only, no token" }
+        if policy.token.is_some() {
+            "bearer token required"
+        } else {
+            "loopback only, no token"
+        }
     );
 
     axum::serve(listener, app).await?;

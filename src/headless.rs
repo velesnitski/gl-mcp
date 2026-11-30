@@ -11,8 +11,8 @@
 use std::io::{Read, Write};
 use std::time::Duration;
 
-use rmcp::model::{CallToolRequestParams, Tool};
 use rmcp::ServiceExt;
+use rmcp::model::{CallToolRequestParams, Tool};
 use serde_json::{Map, Value};
 
 use crate::config::Config;
@@ -58,7 +58,9 @@ pub async fn run(
         }
     };
     let result = match args[0].as_str() {
-        "tools" => tools_cmd(&client, &args[1..], stdout).await.map(|()| EXIT_OK),
+        "tools" => tools_cmd(&client, &args[1..], stdout)
+            .await
+            .map(|()| EXIT_OK),
         _ => run_cmd(&client, &args[1..], stdin, stdout).await,
     };
     let _ = client.cancel().await;
@@ -159,7 +161,9 @@ fn parse_duration(s: &str) -> Result<Duration, String> {
         Some((i, _)) => s.split_at(i),
         None => (s, "s"),
     };
-    let n: u64 = num.parse().map_err(|_| format!("--timeout {s:?} is not a duration (e.g. 90s, 5m)"))?;
+    let n: u64 = num
+        .parse()
+        .map_err(|_| format!("--timeout {s:?} is not a duration (e.g. 90s, 5m)"))?;
     let secs = match unit {
         "s" => n,
         "m" => n * 60,
@@ -176,10 +180,17 @@ fn schema_type(schema: &Value) -> &str {
         return t;
     }
     if let Some(arr) = schema["type"].as_array() {
-        return arr.iter().filter_map(Value::as_str).find(|t| *t != "null").unwrap_or("string");
+        return arr
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|t| *t != "null")
+            .unwrap_or("string");
     }
     for key in ["anyOf", "oneOf"] {
-        if let Some(alt) = schema[key].as_array().and_then(|a| a.iter().find(|x| x["type"] != "null")) {
+        if let Some(alt) = schema[key]
+            .as_array()
+            .and_then(|a| a.iter().find(|x| x["type"] != "null"))
+        {
             return schema_type(alt);
         }
     }
@@ -206,7 +217,9 @@ fn typed(key: &str, val: &str, schema: &Value) -> Result<Value, String> {
             "false" | "0" | "no" => false,
             _ => return Err(format!("{key}={val:?} is not true or false")),
         }),
-        "array" | "object" => serde_json::from_str(val).map_err(|e| format!("{key} takes JSON: {e}"))?,
+        "array" | "object" => {
+            serde_json::from_str(val).map_err(|e| format!("{key} takes JSON: {e}"))?
+        }
         _ => Value::String(val.to_string()),
     })
 }
@@ -225,7 +238,9 @@ pub(crate) fn build_args(
         Some(src) => {
             let raw = if src == "-" {
                 let mut s = String::new();
-                stdin.read_to_string(&mut s).map_err(|e| format!("reading --args from stdin: {e}"))?;
+                stdin
+                    .read_to_string(&mut s)
+                    .map_err(|e| format!("reading --args from stdin: {e}"))?;
                 s
             } else {
                 src.to_string()
@@ -238,16 +253,28 @@ pub(crate) fn build_args(
         }
     };
     let schema = Value::Object((*tool.input_schema).clone());
-    let props = schema["properties"].as_object().cloned().unwrap_or_default();
+    let props = schema["properties"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     for (k, v) in pairs {
         let Some(prop) = props.get(k) else {
             let mut keys: Vec<&str> = props.keys().map(String::as_str).collect();
             keys.sort_unstable();
-            return Err(format!("{} takes no argument {k:?}; it takes: {}", tool.name, keys.join(", ")));
+            return Err(format!(
+                "{} takes no argument {k:?}; it takes: {}",
+                tool.name,
+                keys.join(", ")
+            ));
         };
         out.insert(k.clone(), typed(k, v, prop)?);
     }
-    for req in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+    for req in schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
         if !out.contains_key(req) {
             return Err(format!("{} needs {req}=…", tool.name));
         }
@@ -269,10 +296,15 @@ async fn run_cmd(
             parsed.tool
         )));
     };
-    let call_args = build_args(tool, parsed.args_json.as_deref(), &parsed.pairs, stdin).map_err(Usage)?;
-    let call = client.call_tool(CallToolRequestParams::new(tool.name.clone()).with_arguments(call_args.clone()));
+    let call_args =
+        build_args(tool, parsed.args_json.as_deref(), &parsed.pairs, stdin).map_err(Usage)?;
+    let call = client
+        .call_tool(CallToolRequestParams::new(tool.name.clone()).with_arguments(call_args.clone()));
     let (ok, text) = match tokio::time::timeout(parsed.timeout, call).await {
-        Err(_) => (false, format!("timed out after {}s", parsed.timeout.as_secs())),
+        Err(_) => (
+            false,
+            format!("timed out after {}s", parsed.timeout.as_secs()),
+        ),
         Ok(Err(e)) => (false, format!("tools/call failed: {e}")),
         Ok(Ok(r)) => {
             let text = r
@@ -310,20 +342,47 @@ mod tests {
     }
 
     fn tool(schema: Value) -> Tool {
-        Tool::new("get_pipeline", "Get a pipeline.", schema.as_object().unwrap().clone())
+        Tool::new(
+            "get_pipeline",
+            "Get a pipeline.",
+            schema.as_object().unwrap().clone(),
+        )
     }
 
     #[test]
     fn flags_may_sit_anywhere_among_pairs() {
-        let r = parse_run(&s(&["get_pipeline", "project_id=g/p", "--json", "pipeline_id=12", "--timeout", "2m", "--args={}"])).unwrap();
+        let r = parse_run(&s(&[
+            "get_pipeline",
+            "project_id=g/p",
+            "--json",
+            "pipeline_id=12",
+            "--timeout",
+            "2m",
+            "--args={}",
+        ]))
+        .unwrap();
         assert_eq!(r.tool, "get_pipeline");
-        assert_eq!(r.pairs, vec![("project_id".into(), "g/p".into()), ("pipeline_id".into(), "12".into())]);
+        assert_eq!(
+            r.pairs,
+            vec![
+                ("project_id".into(), "g/p".into()),
+                ("pipeline_id".into(), "12".into())
+            ]
+        );
         assert!(r.json);
         assert_eq!(r.timeout, Duration::from_secs(120));
         assert_eq!(r.args_json.as_deref(), Some("{}"));
         assert!(parse_run(&s(&[])).is_err() && parse_run(&s(&["--json"])).is_err());
-        assert!(parse_run(&s(&["t", "--bogus"])).unwrap_err().contains("unknown flag"));
-        assert!(parse_run(&s(&["t", "novalue"])).unwrap_err().contains("not key=value"));
+        assert!(
+            parse_run(&s(&["t", "--bogus"]))
+                .unwrap_err()
+                .contains("unknown flag")
+        );
+        assert!(
+            parse_run(&s(&["t", "novalue"]))
+                .unwrap_err()
+                .contains("not key=value")
+        );
         assert!(parse_run(&s(&["t", "--timeout", "soon"])).is_err());
     }
 
@@ -341,17 +400,37 @@ mod tests {
             },
             "required": ["project_id", "pipeline_id"]
         }));
-        let pairs = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let pairs = |v: &[(&str, &str)]| {
+            v.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect::<Vec<_>>()
+        };
         let a = build_args(
             &t,
             None,
-            &pairs(&[("project_id", "g/p"), ("pipeline_id", "12"), ("per_page", "5"), ("draft", "true"), ("files", r#"[{"x":1}]"#), ("ratio", "0.5")]),
+            &pairs(&[
+                ("project_id", "g/p"),
+                ("pipeline_id", "12"),
+                ("per_page", "5"),
+                ("draft", "true"),
+                ("files", r#"[{"x":1}]"#),
+                ("ratio", "0.5"),
+            ]),
             &mut std::io::empty(),
         )
         .unwrap();
-        assert_eq!(Value::Object(a), json!({"project_id": "g/p", "pipeline_id": 12, "per_page": 5, "draft": true, "files": [{"x": 1}], "ratio": 0.5}));
+        assert_eq!(
+            Value::Object(a),
+            json!({"project_id": "g/p", "pipeline_id": 12, "per_page": 5, "draft": true, "files": [{"x": 1}], "ratio": 0.5})
+        );
         // An integer stays an integer on the wire, never 12.0.
-        let b = build_args(&t, Some(r#"{"project_id":"g/p"}"#), &pairs(&[("pipeline_id", "12")]), &mut std::io::empty()).unwrap();
+        let b = build_args(
+            &t,
+            Some(r#"{"project_id":"g/p"}"#),
+            &pairs(&[("pipeline_id", "12")]),
+            &mut std::io::empty(),
+        )
+        .unwrap();
         assert_eq!(serde_json::to_string(&b["pipeline_id"]).unwrap(), "12");
         // --args from stdin; pairs override it.
         let mut stdin = std::io::Cursor::new(r#"{"project_id":"x","pipeline_id":1}"#);
@@ -359,12 +438,30 @@ mod tests {
         assert_eq!(c["project_id"], "x");
         assert_eq!(c["pipeline_id"], 2);
 
-        let err = |p: &[(&str, &str)]| build_args(&t, None, &pairs(p), &mut std::io::empty()).unwrap_err();
-        assert!(err(&[("projct_id", "g/p")]).contains("it takes: draft, files, per_page, pipeline_id, project_id, ratio"));
+        let err = |p: &[(&str, &str)]| {
+            build_args(&t, None, &pairs(p), &mut std::io::empty()).unwrap_err()
+        };
+        assert!(
+            err(&[("projct_id", "g/p")])
+                .contains("it takes: draft, files, per_page, pipeline_id, project_id, ratio")
+        );
         assert!(err(&[("project_id", "g/p")]).contains("needs pipeline_id"));
-        assert!(err(&[("project_id", "g/p"), ("pipeline_id", "12.5")]).contains("not a whole number"));
-        assert!(err(&[("project_id", "g/p"), ("pipeline_id", "1"), ("draft", "maybe")]).contains("true or false"));
-        assert!(build_args(&t, Some("[1]"), &[], &mut std::io::empty()).unwrap_err().contains("JSON object"));
+        assert!(
+            err(&[("project_id", "g/p"), ("pipeline_id", "12.5")]).contains("not a whole number")
+        );
+        assert!(
+            err(&[
+                ("project_id", "g/p"),
+                ("pipeline_id", "1"),
+                ("draft", "maybe")
+            ])
+            .contains("true or false")
+        );
+        assert!(
+            build_args(&t, Some("[1]"), &[], &mut std::io::empty())
+                .unwrap_err()
+                .contains("JSON object")
+        );
     }
 
     #[test]

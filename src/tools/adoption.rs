@@ -374,7 +374,10 @@ const PRACTICE_SOURCE: &str = "Anthropic's Claude Code guidance (claude.dev, 202
 /// Only practices a repository scan can verify are listed; a check with no applicable
 /// repo is left out rather than shown as a perfect score.
 pub(crate) fn practice_checks(results: &[RepoResult]) -> Vec<PracticeCheck> {
-    let check = |practice, why, applies: &dyn Fn(&RepoMarkers) -> bool, passes: &dyn Fn(&RepoMarkers) -> bool| {
+    let check = |practice,
+                 why,
+                 applies: &dyn Fn(&RepoMarkers) -> bool,
+                 passes: &dyn Fn(&RepoMarkers) -> bool| {
         let applicable: Vec<&RepoResult> = results.iter().filter(|r| applies(&r.markers)).collect();
         let failing: Vec<String> = applicable
             .iter()
@@ -438,7 +441,11 @@ fn some_repos(paths: &[String], group_path: &str) -> String {
     let mut shown: Vec<&str> = paths
         .iter()
         .take(5)
-        .map(|p| p.strip_prefix(group_path).and_then(|s| s.strip_prefix('/')).unwrap_or(p))
+        .map(|p| {
+            p.strip_prefix(group_path)
+                .and_then(|s| s.strip_prefix('/'))
+                .unwrap_or(p)
+        })
         .collect();
     let more = paths.len().saturating_sub(5);
     let more_text = format!("+{more} more");
@@ -459,7 +466,11 @@ pub(crate) fn render_practice_checks_md(checks: &[PracticeCheck], group_path: &s
         "|----------|--------------------|--------------|-----|".to_string(),
     ];
     for c in checks {
-        let fix = if c.failing.is_empty() { "–".to_string() } else { some_repos(&c.failing, group_path) };
+        let fix = if c.failing.is_empty() {
+            "–".to_string()
+        } else {
+            some_repos(&c.failing, group_path)
+        };
         out.push(format!(
             "| {} | {}/{} | {fix} | {} |",
             c.practice, c.passing, c.applicable, c.why
@@ -484,7 +495,11 @@ pub(crate) fn render_practice_checks_html(
     );
     for c in checks {
         let class = if c.passing == c.applicable { "g" } else { "y" };
-        let fix = if c.failing.is_empty() { "&ndash;".to_string() } else { esc(&some_repos(&c.failing, group_path)) };
+        let fix = if c.failing.is_empty() {
+            "&ndash;".to_string()
+        } else {
+            esc(&some_repos(&c.failing, group_path))
+        };
         let _ = writeln!(
             s,
             "<tr><td><b>{}</b></td><td class=\"{class}\">{}/{}</td><td>{fix}</td><td>{}</td></tr>",
@@ -494,7 +509,11 @@ pub(crate) fn render_practice_checks_html(
             esc(c.why)
         );
     }
-    let _ = writeln!(s, "</table>\n<p class=\"sub\">Source: {}</p>", esc(PRACTICE_SOURCE));
+    let _ = writeln!(
+        s,
+        "</table>\n<p class=\"sub\">Source: {}</p>",
+        esc(PRACTICE_SOURCE)
+    );
     s
 }
 
@@ -594,7 +613,14 @@ pub(crate) const CLAUDE_MD_MAX_LINES: usize = 200;
 /// never the value.
 pub(crate) fn mcp_json_inline_secret(text: &str) -> bool {
     const SECRETISH: &[&str] = &[
-        "TOKEN", "KEY", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL", "COOKIE",
+        "TOKEN",
+        "KEY",
+        "SECRET",
+        "PASSWORD",
+        "PASSWD",
+        "AUTH",
+        "CREDENTIAL",
+        "COOKIE",
     ];
     let Ok(doc) = serde_json::from_str::<Value>(text) else {
         return false;
@@ -611,7 +637,10 @@ pub(crate) fn mcp_json_inline_secret(text: &str) -> bool {
                     };
                     // `${VAR}`, `$VAR`, or a scheme followed by a reference.
                     let referenced = value.is_empty()
-                        || value.split_whitespace().last().is_some_and(|t| t.starts_with('$'));
+                        || value
+                            .split_whitespace()
+                            .last()
+                            .is_some_and(|t| t.starts_with('$'));
                     let key = k.to_ascii_uppercase();
                     !referenced && value.len() >= 8 && SECRETISH.iter().any(|m| key.contains(m))
                 })
@@ -1146,8 +1175,13 @@ pub(crate) fn ai_coauthor_tool(line: &str) -> Option<&'static str> {
     if !trimmed.to_lowercase().starts_with("co-authored-by:") {
         return None;
     }
-    let value = trimmed.split_once(':').map_or("", |(_, v)| v).to_lowercase();
-    let email = value.split_once('<').map_or("", |(_, e)| e.trim_end_matches(['>', ' ']));
+    let value = trimmed
+        .split_once(':')
+        .map_or("", |(_, v)| v)
+        .to_lowercase();
+    let email = value
+        .split_once('<')
+        .map_or("", |(_, e)| e.trim_end_matches(['>', ' ']));
     let domain = email.rsplit_once('@').map_or("", |(_, d)| d);
     if let Some((_, tool)) = AI_COAUTHOR_DOMAINS
         .iter()
@@ -1155,7 +1189,10 @@ pub(crate) fn ai_coauthor_tool(line: &str) -> Option<&'static str> {
     {
         return Some(tool);
     }
-    let words: Vec<&str> = value.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = value
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
     if let Some((_, tool)) = AI_COAUTHOR_WORDS.iter().find(|(w, _)| words.contains(w)) {
         return Some(tool);
     }
@@ -1200,7 +1237,9 @@ pub(crate) fn unreviewed_ai_merges(mrs: &[Value]) -> (usize, usize) {
         .filter(|mr| {
             let no_reviewer = mr["reviewers"].as_array().is_none_or(|r| r.is_empty());
             let author = mr["author"]["username"].as_str();
-            let merger = mr["merged_by"]["username"].as_str().or_else(|| mr["merge_user"]["username"].as_str());
+            let merger = mr["merged_by"]["username"]
+                .as_str()
+                .or_else(|| mr["merge_user"]["username"].as_str());
             no_reviewer || (author.is_some() && author == merger)
         })
         .count();
@@ -1217,11 +1256,7 @@ pub(crate) fn parse_ai_spend(msg: &str) -> Option<(f64, u64, u64)> {
             .rev()
             .find_map(|l| l.trim().strip_prefix(key).map(str::trim))
     };
-    let cost: f64 = field("AI-Cost:")?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
+    let cost: f64 = field("AI-Cost:")?.split_whitespace().next()?.parse().ok()?;
     let tokens = field("AI-Tokens:").unwrap_or("");
     let count = |name: &str| -> u64 {
         tokens
@@ -1252,7 +1287,10 @@ fn spend_tokens(n: u64) -> String {
 
 /// Repos whose commits carry `AI-Cost:` trailers, most expensive first.
 fn spend_sorted(results: &[RepoResult]) -> Vec<&RepoResult> {
-    let mut v: Vec<&RepoResult> = results.iter().filter(|r| r.markers.ai_spend_commits > 0).collect();
+    let mut v: Vec<&RepoResult> = results
+        .iter()
+        .filter(|r| r.markers.ai_spend_commits > 0)
+        .collect();
     v.sort_by(|a, b| b.markers.ai_spend_cost.total_cmp(&a.markers.ai_spend_cost));
     v
 }
@@ -1313,7 +1351,11 @@ fn html_ai_spend(results: &[RepoResult], group_path: &str) -> String {
             spend_tokens(m.ai_spend_cache_read),
         );
     }
-    let _ = writeln!(html, "</table>\n<p class=\"sub\">{}</p>", esc(&SPEND_NOTE.replace('`', "")));
+    let _ = writeln!(
+        html,
+        "</table>\n<p class=\"sub\">{}</p>",
+        esc(&SPEND_NOTE.replace('`', ""))
+    );
     html
 }
 
@@ -1884,7 +1926,10 @@ pub(crate) fn render_ai_adoption(summary_only: bool, scan: AdoptionScan) -> Stri
         org_ai_devs,
         org_all_devs,
     )));
-    out.extend(render_practice_checks_md(&practice_checks(&results), group_path));
+    out.extend(render_practice_checks_md(
+        &practice_checks(&results),
+        group_path,
+    ));
 
     out.extend(md_team_table(&teams));
     out.extend(md_adopting(&results, group_path));
@@ -2546,7 +2591,11 @@ window.addEventListener('hashchange',openTarget);openTarget();
         &compute_benchmark(results, org_dev_pct, org_ai_devs, org_all_devs),
         esc,
     ));
-    html.push_str(&render_practice_checks_html(&practice_checks(results), group_path, esc));
+    html.push_str(&render_practice_checks_html(
+        &practice_checks(results),
+        group_path,
+        esc,
+    ));
 
     html.push_str(&html_funnel(level_counts, in_flight.len(), active_count));
     html.push_str(&html_team_table(
@@ -3083,13 +3132,24 @@ mod tests {
             ai_spend_cache_read: 9_800_000,
             ..Default::default()
         };
-        let rs = vec![repo("acme/cheap", "t", mk(2.0, 1)), repo("acme/dear", "t", mk(30.0, 3)), none];
+        let rs = vec![
+            repo("acme/cheap", "t", mk(2.0, 1)),
+            repo("acme/dear", "t", mk(30.0, 3)),
+            none,
+        ];
         let md = md_ai_spend(&rs, "acme").join("\n");
         assert!(md.contains("### AI Spend — $32.00 over 4 stamped commits"));
-        assert!(md.find("| dear |").unwrap() < md.find("| cheap |").unwrap(), "most expensive first");
+        assert!(
+            md.find("| dear |").unwrap() < md.find("| cheap |").unwrap(),
+            "most expensive first"
+        );
         assert!(md.contains("| dear | 3 | 30.00 | 10.00 | 33k | 9.8M |"));
         let html = html_ai_spend(&rs, "acme");
-        assert!(html.contains("id=\"ai-spend\"") && html.contains("<td>10.00</td>") && !html.contains('`'));
+        assert!(
+            html.contains("id=\"ai-spend\"")
+                && html.contains("<td>10.00</td>")
+                && !html.contains('`')
+        );
     }
 
     // ─── Report renderers: exercised on a synthetic scan, no network ───
@@ -3604,54 +3664,133 @@ mod tests {
     #[test]
     fn ai_coauthors_are_recognised_by_domain_or_unambiguous_name() {
         let tool = |l: &str| ai_coauthor_tool(l);
-        assert_eq!(tool("Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>"), Some("Claude"));
-        assert_eq!(tool("Co-authored-by: Claude <noreply@anthropic.com>"), Some("Claude"));
+        assert_eq!(
+            tool("Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>"),
+            Some("Claude")
+        );
+        assert_eq!(
+            tool("Co-authored-by: Claude <noreply@anthropic.com>"),
+            Some("Claude")
+        );
         assert_eq!(tool("Co-authored-by: Claude Code"), Some("Claude"));
-        assert_eq!(tool("Co-authored-by: GitHub Copilot <copilot@github.com>"), Some("Copilot"));
-        assert_eq!(tool("Co-authored-by: Cursor Agent <cursoragent@cursor.com>"), Some("Cursor"));
-        assert_eq!(tool("Co-authored-by: aider (gpt-x) <noreply@aider.chat>"), Some("Aider"));
-        assert_eq!(tool("Co-authored-by: openhands <openhands@all-hands.dev>"), Some("OpenHands"));
-        assert_eq!(tool("Co-authored-by: Codex <codex@example.com>"), Some("Codex"));
-        assert_eq!(tool("Co-authored-by: Devin AI <bot@devin.ai>"), Some("Devin"));
-        assert_eq!(tool("    co-authored-by: Gemini <gemini@example.com>"), Some("Gemini"), "indentation and case");
+        assert_eq!(
+            tool("Co-authored-by: GitHub Copilot <copilot@github.com>"),
+            Some("Copilot")
+        );
+        assert_eq!(
+            tool("Co-authored-by: Cursor Agent <cursoragent@cursor.com>"),
+            Some("Cursor")
+        );
+        assert_eq!(
+            tool("Co-authored-by: aider (gpt-x) <noreply@aider.chat>"),
+            Some("Aider")
+        );
+        assert_eq!(
+            tool("Co-authored-by: openhands <openhands@all-hands.dev>"),
+            Some("OpenHands")
+        );
+        assert_eq!(
+            tool("Co-authored-by: Codex <codex@example.com>"),
+            Some("Codex")
+        );
+        assert_eq!(
+            tool("Co-authored-by: Devin AI <bot@devin.ai>"),
+            Some("Devin")
+        );
+        assert_eq!(
+            tool("    co-authored-by: Gemini <gemini@example.com>"),
+            Some("Gemini"),
+            "indentation and case"
+        );
         // People who share a tool's name stay people.
-        assert_eq!(tool("Co-authored-by: Claude Dupont <claude.dupont@example.com>"), None);
-        assert_eq!(tool("Co-authored-by: Devin Smith <devin@example.com>"), None);
-        assert_eq!(tool("Co-authored-by: Patsy Cline <patsy@example.com>"), None);
-        assert_eq!(tool("Co-authored-by: Jo Brooks <jo@example.com>"), None, "no substring matches");
-        assert_eq!(tool("Reviewed-by: Claude Opus <noreply@anthropic.com>"), None, "only co-author trailers");
+        assert_eq!(
+            tool("Co-authored-by: Claude Dupont <claude.dupont@example.com>"),
+            None
+        );
+        assert_eq!(
+            tool("Co-authored-by: Devin Smith <devin@example.com>"),
+            None
+        );
+        assert_eq!(
+            tool("Co-authored-by: Patsy Cline <patsy@example.com>"),
+            None
+        );
+        assert_eq!(
+            tool("Co-authored-by: Jo Brooks <jo@example.com>"),
+            None,
+            "no substring matches"
+        );
+        assert_eq!(
+            tool("Reviewed-by: Claude Opus <noreply@anthropic.com>"),
+            None,
+            "only co-author trailers"
+        );
     }
 
     #[test]
     fn ai_in_the_message_does_not_make_a_human_pairing_an_ai_commit() {
-        assert!(!is_ai_commit("fix AI summary endpoint\n\nCo-authored-by: Jane Doe <jane@example.com>"));
-        assert!(is_ai_commit("fix: x\n\nCo-authored-by: Cursor Agent <cursoragent@cursor.com>"));
-        assert!(is_ai_commit("aider: rename helper"), "aider's commit prefix");
+        assert!(!is_ai_commit(
+            "fix AI summary endpoint\n\nCo-authored-by: Jane Doe <jane@example.com>"
+        ));
+        assert!(is_ai_commit(
+            "fix: x\n\nCo-authored-by: Cursor Agent <cursoragent@cursor.com>"
+        ));
+        assert!(
+            is_ai_commit("aider: rename helper"),
+            "aider's commit prefix"
+        );
         assert!(!is_ai_commit("plain commit"));
     }
 
     #[test]
     fn ai_mr_descriptions_need_a_tool_not_just_a_co_author() {
-        assert!(is_ai_mr_description("Adds X.\n\n\u{1F916} Generated with [Claude Code](https://claude.com/claude-code)"));
+        assert!(is_ai_mr_description(
+            "Adds X.\n\n\u{1F916} Generated with [Claude Code](https://claude.com/claude-code)"
+        ));
         assert!(is_ai_mr_description("Generated with Codex"));
-        assert!(is_ai_mr_description("Co-authored-by: openhands <openhands@all-hands.dev>"));
-        assert!(!is_ai_mr_description("Pairing session.\n\nCo-authored-by: Jane Doe <jane@example.com>"));
-        assert!(!is_ai_mr_description("Generated with love by the platform team"));
+        assert!(is_ai_mr_description(
+            "Co-authored-by: openhands <openhands@all-hands.dev>"
+        ));
+        assert!(!is_ai_mr_description(
+            "Pairing session.\n\nCo-authored-by: Jane Doe <jane@example.com>"
+        ));
+        assert!(!is_ai_mr_description(
+            "Generated with love by the platform team"
+        ));
     }
 
     #[test]
     fn unreviewed_ai_merges_count_missing_reviewers_and_self_merges() {
-        let mr = |state: &str, desc: &str, reviewers: serde_json::Value, author: &str, merger: &str| {
-            serde_json::json!({"state": state, "description": desc, "reviewers": reviewers,
+        let mr =
+            |state: &str, desc: &str, reviewers: serde_json::Value, author: &str, merger: &str| {
+                serde_json::json!({"state": state, "description": desc, "reviewers": reviewers,
                                "author": {"username": author}, "merged_by": {"username": merger}})
-        };
+            };
         let ai = "\u{1F916} Generated with Claude Code";
         let mrs = vec![
-            mr("merged", ai, serde_json::json!([{"username": "lin"}]), "ada", "lin"), // reviewed
-            mr("merged", ai, serde_json::json!([]), "ada", "lin"),                    // no reviewer
-            mr("merged", ai, serde_json::json!([{"username": "lin"}]), "ada", "ada"), // self-merged
-            mr("opened", ai, serde_json::json!([]), "ada", ""),                        // not merged
-            mr("merged", "human change", serde_json::json!([]), "sam", "sam"),         // not AI
+            mr(
+                "merged",
+                ai,
+                serde_json::json!([{"username": "lin"}]),
+                "ada",
+                "lin",
+            ), // reviewed
+            mr("merged", ai, serde_json::json!([]), "ada", "lin"), // no reviewer
+            mr(
+                "merged",
+                ai,
+                serde_json::json!([{"username": "lin"}]),
+                "ada",
+                "ada",
+            ), // self-merged
+            mr("opened", ai, serde_json::json!([]), "ada", ""),    // not merged
+            mr(
+                "merged",
+                "human change",
+                serde_json::json!([]),
+                "sam",
+                "sam",
+            ), // not AI
         ];
         assert_eq!(unreviewed_ai_merges(&mrs), (3, 2));
         assert_eq!(unreviewed_ai_merges(&[]), (0, 0));
@@ -3735,20 +3874,48 @@ mod tests {
 
     /// A committed MCP config; the credential value is assembled at runtime.
     fn mcp_config(section: &str, key: &str, value: &str) -> String {
-        serde_json::json!({"mcpServers": {"tracker": {"command": "x", section: {key: value}}}}).to_string()
+        serde_json::json!({"mcpServers": {"tracker": {"command": "x", section: {key: value}}}})
+            .to_string()
     }
 
     #[test]
     fn inline_mcp_credentials_are_flagged_and_references_are_not() {
         let literal = ["fixture", "-credential-", "0042"].concat();
-        assert!(mcp_json_inline_secret(&mcp_config("env", "API_TOKEN", &literal)));
-        assert!(mcp_json_inline_secret(&mcp_config("headers", "Authorization", &format!("Bearer {literal}"))));
+        assert!(mcp_json_inline_secret(&mcp_config(
+            "env",
+            "API_TOKEN",
+            &literal
+        )));
+        assert!(mcp_json_inline_secret(&mcp_config(
+            "headers",
+            "Authorization",
+            &format!("Bearer {literal}")
+        )));
         // References and harmless settings pass.
-        assert!(!mcp_json_inline_secret(&mcp_config("env", "API_TOKEN", "${API_TOKEN}")));
-        assert!(!mcp_json_inline_secret(&mcp_config("env", "API_TOKEN", "$API_TOKEN")));
-        assert!(!mcp_json_inline_secret(&mcp_config("headers", "Authorization", "Bearer ${TOKEN}")));
-        assert!(!mcp_json_inline_secret(&mcp_config("env", "BASE_URL", "https://tracker.example.com")));
-        assert!(!mcp_json_inline_secret(&mcp_config("env", "API_KEY", "short")), "too short to be a credential");
+        assert!(!mcp_json_inline_secret(&mcp_config(
+            "env",
+            "API_TOKEN",
+            "${API_TOKEN}"
+        )));
+        assert!(!mcp_json_inline_secret(&mcp_config(
+            "env",
+            "API_TOKEN",
+            "$API_TOKEN"
+        )));
+        assert!(!mcp_json_inline_secret(&mcp_config(
+            "headers",
+            "Authorization",
+            "Bearer ${TOKEN}"
+        )));
+        assert!(!mcp_json_inline_secret(&mcp_config(
+            "env",
+            "BASE_URL",
+            "https://tracker.example.com"
+        )));
+        assert!(
+            !mcp_json_inline_secret(&mcp_config("env", "API_KEY", "short")),
+            "too short to be a credential"
+        );
         assert!(!mcp_json_inline_secret("not json"));
         assert!(!mcp_json_inline_secret("{}"));
     }
@@ -3757,7 +3924,12 @@ mod tests {
     fn practice_checks_score_applicable_repos_only() {
         let scan = rich_scan();
         let checks = practice_checks(&scan.active);
-        let get = |name: &str| checks.iter().find(|c| c.practice == name).unwrap_or_else(|| panic!("{name} missing"));
+        let get = |name: &str| {
+            checks
+                .iter()
+                .find(|c| c.practice == name)
+                .unwrap_or_else(|| panic!("{name} missing"))
+        };
         // Only core/worker has a known line count, and it is 260 lines.
         let length = get("CLAUDE.md within 200 lines");
         assert_eq!((length.passing, length.applicable), (0, 1));
@@ -3773,8 +3945,16 @@ mod tests {
         assert_eq!((secret.passing, secret.applicable), (1, 2));
         assert_eq!(secret.failing, vec!["acme/web/site".to_string()]);
         // With no CLAUDE.md anywhere, the CLAUDE.md checks are left out, not scored 0/0.
-        let bare: Vec<RepoResult> = scan.active.into_iter().filter(|r| !r.markers.claude_md).collect();
-        assert!(practice_checks(&bare).iter().all(|c| !c.practice.starts_with("CLAUDE.md")));
+        let bare: Vec<RepoResult> = scan
+            .active
+            .into_iter()
+            .filter(|r| !r.markers.claude_md)
+            .collect();
+        assert!(
+            practice_checks(&bare)
+                .iter()
+                .all(|c| !c.practice.starts_with("CLAUDE.md"))
+        );
     }
 
     #[test]
@@ -3785,11 +3965,26 @@ mod tests {
             claude_md_size: size,
             ..empty()
         };
-        assert!(!has_flag(&quality_flags(&at(200, 9000)), "bloated CLAUDE.md"), "200 lines is within guidance");
-        assert!(has_flag(&quality_flags(&at(201, 9000)), "bloated CLAUDE.md"));
-        assert!(!has_flag(&quality_flags(&at(150, 20_000)), "bloated CLAUDE.md"), "long lines, few of them: fine");
-        assert!(has_flag(&quality_flags(&at(0, 15_001)), "bloated CLAUDE.md"), "unread content falls back to bytes");
-        assert!(!has_flag(&quality_flags(&at(0, 15_000)), "bloated CLAUDE.md"));
+        assert!(
+            !has_flag(&quality_flags(&at(200, 9000)), "bloated CLAUDE.md"),
+            "200 lines is within guidance"
+        );
+        assert!(has_flag(
+            &quality_flags(&at(201, 9000)),
+            "bloated CLAUDE.md"
+        ));
+        assert!(
+            !has_flag(&quality_flags(&at(150, 20_000)), "bloated CLAUDE.md"),
+            "long lines, few of them: fine"
+        );
+        assert!(
+            has_flag(&quality_flags(&at(0, 15_001)), "bloated CLAUDE.md"),
+            "unread content falls back to bytes"
+        );
+        assert!(!has_flag(
+            &quality_flags(&at(0, 15_000)),
+            "bloated CLAUDE.md"
+        ));
         assert_eq!(claude_md_extent(&at(240, 9000)), "240 lines");
         assert_eq!(claude_md_extent(&at(0, 20_480)), "20KB");
     }

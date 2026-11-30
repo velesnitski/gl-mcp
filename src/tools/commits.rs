@@ -332,8 +332,11 @@ pub async fn list_commits(
 
 /// Rendering half of [`list_commits`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_list_commits(author: &str, summary_only: bool, all_commits: Vec<Value>) -> String {
-
+pub(crate) fn render_list_commits(
+    author: &str,
+    summary_only: bool,
+    all_commits: Vec<Value>,
+) -> String {
     // Client-side author filter: case-insensitive contains on name AND email
     let commits: Vec<&Value> = if author.is_empty() {
         all_commits.iter().collect()
@@ -1009,8 +1012,12 @@ pub async fn get_team_activity(
                     .get_cached(&cache_key, "/users", &[("username", username)], 60)
                     .await?;
 
-                let Some(user) = users.first() else { return Ok(None) };
-                let Some(user_id) = user["id"].as_u64() else { return Ok(None) };
+                let Some(user) = users.first() else {
+                    return Ok(None);
+                };
+                let Some(user_id) = user["id"].as_u64() else {
+                    return Ok(None);
+                };
                 let display_name = user["name"].as_str().unwrap_or(username).to_string();
 
                 let events = fetch_user_events(&client, user_id, since_ts).await?;
@@ -1023,7 +1030,10 @@ pub async fn get_team_activity(
     let results = futures::future::join_all(user_futures).await;
 
     let mut fan = crate::error::FanOut::default();
-    let found: Vec<_> = results.into_iter().filter_map(|r: Result<Option<_>>| fan.take(r).flatten()).collect();
+    let found: Vec<_> = results
+        .into_iter()
+        .filter_map(|r: Result<Option<_>>| fan.take(r).flatten())
+        .collect();
     let warning = fan.finish("user lookups")?;
 
     let mut user_summaries: Vec<(String, UserSummary)> = Vec::new();
@@ -1881,7 +1891,11 @@ pub async fn get_blame(
     end_line: Option<u32>,
 ) -> Result<String> {
     let range = blame_range(start_line, end_line)?;
-    let ref_param = if ref_name.is_empty() { "HEAD" } else { ref_name };
+    let ref_param = if ref_name.is_empty() {
+        "HEAD"
+    } else {
+        ref_name
+    };
     let (start_s, end_s);
     let mut params: Vec<(&str, &str)> = vec![("ref", ref_param)];
     if let Some((start, end)) = range {
@@ -1919,9 +1933,16 @@ pub(crate) fn blame_range(start: Option<u32>, end: Option<u32>) -> Result<Option
 }
 
 /// Blame chunks as returned by GitLab, rendered with line numbers and an author roll-up.
-pub(crate) fn render_blame(file_path: &str, ref_name: &str, first_line: usize, chunks: &[Value]) -> String {
+pub(crate) fn render_blame(
+    file_path: &str,
+    ref_name: &str,
+    first_line: usize,
+    chunks: &[Value],
+) -> String {
     if chunks.is_empty() {
-        return format!("No blame for `{file_path}` at `{ref_name}` — empty file or a range past its end.");
+        return format!(
+            "No blame for `{file_path}` at `{ref_name}` — empty file or a range past its end."
+        );
     }
     let mut per_author: BTreeMap<String, usize> = BTreeMap::new();
     let mut body: Vec<String> = Vec::new();
@@ -1939,8 +1960,16 @@ pub(crate) fn render_blame(file_path: &str, ref_name: &str, first_line: usize, c
         total += lines.len();
         if shown < BLAME_MAX_LINES {
             let sha = commit["id"].as_str().unwrap_or("?");
-            let date = commit["authored_date"].as_str().and_then(|d| d.get(..10)).unwrap_or("?");
-            let subject = commit["message"].as_str().unwrap_or("").lines().next().unwrap_or("");
+            let date = commit["authored_date"]
+                .as_str()
+                .and_then(|d| d.get(..10))
+                .unwrap_or("?");
+            let subject = commit["message"]
+                .as_str()
+                .unwrap_or("")
+                .lines()
+                .next()
+                .unwrap_or("");
             body.push(format!(
                 "`{}` {date} {author} — {subject}",
                 sha.get(..8).unwrap_or(sha)
@@ -1979,14 +2008,23 @@ pub(crate) fn render_blame(file_path: &str, ref_name: &str, first_line: usize, c
 }
 
 /// The common ancestor of two or more refs — where they diverged.
-pub async fn get_merge_base(client: &GitLabClient, project_id: &str, refs: &[String]) -> Result<String> {
+pub async fn get_merge_base(
+    client: &GitLabClient,
+    project_id: &str,
+    refs: &[String],
+) -> Result<String> {
     if refs.len() < 2 {
-        return Err(Error::user_input("a merge base needs at least two refs (comma-separated)."));
+        return Err(Error::user_input(
+            "a merge base needs at least two refs (comma-separated).",
+        ));
     }
     let params: Vec<(&str, &str)> = refs.iter().map(|r| ("refs[]", r.as_str())).collect();
     let commit: Value = client
         .get(
-            &format!("/projects/{}/repository/merge_base", urlencoding::encode(project_id)),
+            &format!(
+                "/projects/{}/repository/merge_base",
+                urlencoding::encode(project_id)
+            ),
             &params,
         )
         .await?;
@@ -1997,9 +2035,15 @@ pub(crate) fn render_merge_base(refs: &[String], commit: &Value) -> String {
     let sha = commit["id"].as_str().unwrap_or("?");
     format!(
         "**Merge base of {}:** `{}` ({}) by {} — {}\n\n_Changes since then: `compare_branches` from this commit to each ref._",
-        refs.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(", "),
+        refs.iter()
+            .map(|r| format!("`{r}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
         sha.get(..8).unwrap_or(sha),
-        commit["committed_date"].as_str().and_then(|d| d.get(..10)).unwrap_or("?"),
+        commit["committed_date"]
+            .as_str()
+            .and_then(|d| d.get(..10))
+            .unwrap_or("?"),
         commit["author_name"].as_str().unwrap_or("?"),
         commit["title"].as_str().unwrap_or(""),
     )
@@ -2213,10 +2257,13 @@ pub async fn get_team_timezone(
     let warning = fan.finish("user lookups")?.unwrap_or_default();
 
     if results.iter().all(|r| r.total_events == 0) {
-        return Ok(format!("{warning}{}", format!(
-            "No activity for any of the {} users in the last {days} days.",
-            usernames.len()
-        )));
+        return Ok(format!(
+            "{warning}{}",
+            format!(
+                "No activity for any of the {} users in the last {days} days.",
+                usernames.len()
+            )
+        ));
     }
 
     // Find peak window per user: 10-hour rolling window with max activity
@@ -2398,11 +2445,25 @@ mod file_window_tests {
         assert_eq!(super::blame_range(Some(10), None).unwrap(), Some((10, 109)));
         assert_eq!(super::blame_range(None, Some(40)).unwrap(), Some((1, 40)));
         assert_eq!(super::blame_range(Some(5), Some(5)).unwrap(), Some((5, 5)));
-        assert!(super::blame_range(Some(9), Some(3)).unwrap_err().is_user_error());
-        assert!(super::blame_range(Some(0), None).unwrap_err().is_user_error());
+        assert!(
+            super::blame_range(Some(9), Some(3))
+                .unwrap_err()
+                .is_user_error()
+        );
+        assert!(
+            super::blame_range(Some(0), None)
+                .unwrap_err()
+                .is_user_error()
+        );
     }
 
-    fn blame_chunk(sha: &str, author: &str, date: &str, msg: &str, lines: &[&str]) -> serde_json::Value {
+    fn blame_chunk(
+        sha: &str,
+        author: &str,
+        date: &str,
+        msg: &str,
+        lines: &[&str],
+    ) -> serde_json::Value {
         serde_json::json!({
             "commit": {"id": sha, "author_name": author, "authored_date": date, "message": msg},
             "lines": lines,
@@ -2412,15 +2473,36 @@ mod file_window_tests {
     #[test]
     fn golden_blame_numbers_lines_across_chunks_and_rolls_up_authors() {
         let chunks = vec![
-            blame_chunk("a1b2c3d4e5f6", "Ada", "2026-01-02T10:00:00Z", "feat: parser\n\nlong body", &["fn parse() {", "    todo!()"]),
-            blame_chunk("0011223344", "Lin", "2026-01-05T10:00:00Z", "fix: empty input", &["    if s.is_empty() { return None; }"]),
-            blame_chunk("a1b2c3d4e5f6", "Ada", "2026-01-02T10:00:00Z", "feat: parser", &["}"]),
+            blame_chunk(
+                "a1b2c3d4e5f6",
+                "Ada",
+                "2026-01-02T10:00:00Z",
+                "feat: parser\n\nlong body",
+                &["fn parse() {", "    todo!()"],
+            ),
+            blame_chunk(
+                "0011223344",
+                "Lin",
+                "2026-01-05T10:00:00Z",
+                "fix: empty input",
+                &["    if s.is_empty() { return None; }"],
+            ),
+            blame_chunk(
+                "a1b2c3d4e5f6",
+                "Ada",
+                "2026-01-02T10:00:00Z",
+                "feat: parser",
+                &["}"],
+            ),
         ];
         let out = super::render_blame("src/parser.rs", "main", 40, &chunks);
         crate::golden::assert_golden("render/blame.md", &out);
         assert!(out.contains("lines 40–43"));
         assert!(out.contains("Authors: Ada 3 (75%), Lin 1 (25%)"));
-        assert!(out.contains("   42 │     if s.is_empty()"), "numbering continues across chunks");
+        assert!(
+            out.contains("   42 │     if s.is_empty()"),
+            "numbering continues across chunks"
+        );
         assert!(!out.contains("long body"), "only the subject line");
     }
 
@@ -2428,8 +2510,16 @@ mod file_window_tests {
     fn blame_output_is_capped_and_says_so() {
         let many: Vec<String> = (0..350).map(|i| format!("line {i}")).collect();
         let refs: Vec<&str> = many.iter().map(String::as_str).collect();
-        let out = super::render_blame("big.rs", "main", 1, &[blame_chunk("abc", "Ada", "2026-01-01", "x", &refs)]);
-        assert!(out.contains("lines 1–350"), "the header states the full range");
+        let out = super::render_blame(
+            "big.rs",
+            "main",
+            1,
+            &[blame_chunk("abc", "Ada", "2026-01-01", "x", &refs)],
+        );
+        assert!(
+            out.contains("lines 1–350"),
+            "the header states the full range"
+        );
         assert!(out.contains("Showing 300 of 350 lines"));
         assert!(!out.contains("line 300"), "nothing past the cap is printed");
         assert!(super::render_blame("x", "main", 1, &[]).starts_with("No blame"));
@@ -2438,9 +2528,12 @@ mod file_window_tests {
     #[test]
     fn merge_base_names_every_ref_and_the_commit() {
         let refs = vec!["main".to_string(), "feature/x".to_string()];
-        let out = super::render_merge_base(&refs, &serde_json::json!({
-            "id": "a1b2c3d4e5f6", "committed_date": "2026-01-03T09:00:00Z", "author_name": "Ada", "title": "chore: bump"
-        }));
+        let out = super::render_merge_base(
+            &refs,
+            &serde_json::json!({
+                "id": "a1b2c3d4e5f6", "committed_date": "2026-01-03T09:00:00Z", "author_name": "Ada", "title": "chore: bump"
+            }),
+        );
         assert!(out.starts_with("**Merge base of `main`, `feature/x`:** `a1b2c3d4` (2026-01-03) by Ada — chore: bump"), "{out}");
     }
 }

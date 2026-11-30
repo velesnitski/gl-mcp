@@ -1481,7 +1481,9 @@ pub async fn sweep_spec_audit(
 /// A sweep over nothing would render a confident report about nothing.
 fn require_targets(targets: &[SweepTarget]) -> Result<()> {
     if targets.is_empty() {
-        return Err(Error::user_input("no sweep targets given — pass at least one platform."));
+        return Err(Error::user_input(
+            "no sweep targets given — pass at least one platform.",
+        ));
     }
     Ok(())
 }
@@ -2956,7 +2958,13 @@ short: abc123";
 
     #[test]
     fn test_mask_secret_never_reveals_full_value() {
-        let key = format!("{}0000=", ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE", "FFFF", "GGGG", "HHHH", "IIII"].concat());
+        let key = format!(
+            "{}0000=",
+            [
+                "AAAA", "BBBB", "CCCC", "DDDD", "EEEE", "FFFF", "GGGG", "HHHH", "IIII"
+            ]
+            .concat()
+        );
         let masked = mask_secret(SecretKind::Base64Secret, &key);
         assert!(!masked.contains("BBBBCCCC"));
         assert!(masked.contains("chars"));

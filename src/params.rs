@@ -811,11 +811,15 @@ pub struct FileChange {
 pub struct CommitFilesParams {
     #[schemars(description = "Project ID or path")]
     pub project_id: String,
-    #[schemars(description = "Branch to commit to (must NOT be main/master/develop/release/production); created from source_branch when missing")]
+    #[schemars(
+        description = "Branch to commit to (must NOT be main/master/develop/release/production); created from source_branch when missing"
+    )]
     pub branch: String,
     #[schemars(description = "Commit message (first line becomes the MR title)")]
     pub commit_message: String,
-    #[schemars(description = "Files to create, update or delete — all in one commit. Create vs update is decided per file.")]
+    #[schemars(
+        description = "Files to create, update or delete — all in one commit. Create vs update is decided per file."
+    )]
     pub files: Vec<FileChange>,
     #[schemars(description = "Source branch to create from (default: main)")]
     pub source_branch: Option<String>,
@@ -827,11 +831,17 @@ pub struct CommitFilesParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LintCiConfigParams {
-    #[schemars(description = "Project ID or path (lint runs with this project's context: includes, variables)")]
+    #[schemars(
+        description = "Project ID or path (lint runs with this project's context: includes, variables)"
+    )]
     pub project_id: String,
-    #[schemars(description = "Branch, tag or SHA whose .gitlab-ci.yml to lint (default: the default branch). Ignored when content is given.")]
+    #[schemars(
+        description = "Branch, tag or SHA whose .gitlab-ci.yml to lint (default: the default branch). Ignored when content is given."
+    )]
     pub ref_name: Option<String>,
-    #[schemars(description = "YAML to lint instead of a committed file — check a change before committing it")]
+    #[schemars(
+        description = "YAML to lint instead of a committed file — check a change before committing it"
+    )]
     pub content: Option<String>,
     #[schemars(description = "GitLab instance name (optional)")]
     pub instance: Option<String>,
@@ -841,7 +851,9 @@ pub struct LintCiConfigParams {
 pub struct ListRunnersParams {
     #[schemars(description = "Filter: online, offline, stale, never_contacted (default: all)")]
     pub status: Option<String>,
-    #[schemars(description = "Also count each runner's jobs over the last 30 days — one extra call per runner (default: false)")]
+    #[schemars(
+        description = "Also count each runner's jobs over the last 30 days — one extra call per runner (default: false)"
+    )]
     pub include_activity: Option<bool>,
     #[schemars(description = "GitLab instance name (optional)")]
     pub instance: Option<String>,
@@ -1787,7 +1799,9 @@ pub struct AuditCiSecurityParams {
     #[schemars(description = "Project ID or path. Omit when using group_path.")]
     #[serde(default)]
     pub project_id: Option<String>,
-    #[schemars(description = "Group path: audit every non-archived project in the group (with subgroups). Several groups: comma-separated (\"a,b\"). \"*\" = every top-level group the token can see; \"-name\" excludes one (\"*,-sandbox\")")]
+    #[schemars(
+        description = "Group path: audit every non-archived project in the group (with subgroups). Several groups: comma-separated (\"a,b\"). \"*\" = every top-level group the token can see; \"-name\" excludes one (\"*,-sandbox\")"
+    )]
     pub group_path: Option<String>,
     #[schemars(
         description = "Max projects to audit in a group sweep (default: 60). A clean result over a subset is not a clean group, and the response says so."
@@ -1876,7 +1890,9 @@ pub struct GetBlameParams {
     pub file_path: String,
     #[schemars(description = "Branch, tag, or commit SHA (default: HEAD)")]
     pub ref_name: Option<String>,
-    #[schemars(description = "First line (1-indexed). With no end_line, a 100-line window from here.")]
+    #[schemars(
+        description = "First line (1-indexed). With no end_line, a 100-line window from here."
+    )]
     pub start_line: Option<u32>,
     #[schemars(description = "Last line (inclusive)")]
     pub end_line: Option<u32>,
@@ -1899,15 +1915,23 @@ pub struct AuditDependenciesParams {
     #[schemars(description = "Project ID or path. Omit when using group_path.")]
     #[serde(default)]
     pub project_id: Option<String>,
-    #[schemars(description = "Group path: audit every non-archived project in the group (with subgroups). Several groups: comma-separated (\"a,b\"), one report. \"*\" = every top-level group the token can see; \"-name\" excludes one (\"*,-sandbox\")")]
+    #[schemars(
+        description = "Group path: audit every non-archived project in the group (with subgroups). Several groups: comma-separated (\"a,b\"), one report. \"*\" = every top-level group the token can see; \"-name\" excludes one (\"*,-sandbox\")"
+    )]
     #[serde(default)]
     pub group_path: Option<String>,
-    #[schemars(description = "Group sweeps: audit at most this many most recently active projects (default: 30)")]
+    #[schemars(
+        description = "Group sweeps: audit at most this many most recently active projects (default: 30)"
+    )]
     pub max_projects: Option<usize>,
-    #[schemars(description = "Only list packages whose worst advisory is at least this severe: critical, high, medium or low (default: all). Totals still count everything.")]
+    #[schemars(
+        description = "Only list packages whose worst advisory is at least this severe: critical, high, medium or low (default: all). Totals still count everything."
+    )]
     #[serde(default)]
     pub min_severity: Option<String>,
-    #[schemars(description = "One line: counts and the five packages to fix first (default: false)")]
+    #[schemars(
+        description = "One line: counts and the five packages to fix first (default: false)"
+    )]
     #[serde(default)]
     pub summary_only: Option<bool>,
     #[schemars(description = "GitLab instance name (optional)")]

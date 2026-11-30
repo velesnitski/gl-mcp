@@ -102,13 +102,28 @@ impl Evidence {
 /// matches anywhere on a line): these need the whole value.
 static VALUE_FORMATS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [
-        ("an Apple app-specific password", r"^[a-z]{4}-[a-z]{4}-[a-z]{4}-[a-z]{4}$"),
-        ("a YouTrack permanent token", r"^perm[:-][A-Za-z0-9+/=._-]{20,}$"),
-        ("a GitLab token", r"^gl(?:pat|dt|cbt|ptt|rt|oas)-[A-Za-z0-9_-]{20,}$"),
-        ("a Slack webhook", r"^https://hooks\.slack\.com/services/\S+$"),
+        (
+            "an Apple app-specific password",
+            r"^[a-z]{4}-[a-z]{4}-[a-z]{4}-[a-z]{4}$",
+        ),
+        (
+            "a YouTrack permanent token",
+            r"^perm[:-][A-Za-z0-9+/=._-]{20,}$",
+        ),
+        (
+            "a GitLab token",
+            r"^gl(?:pat|dt|cbt|ptt|rt|oas)-[A-Za-z0-9_-]{20,}$",
+        ),
+        (
+            "a Slack webhook",
+            r"^https://hooks\.slack\.com/services/\S+$",
+        ),
         ("a Telegram bot token", r"^\d{8,10}:[A-Za-z0-9_-]{35}$"),
         ("a JWT", r"^eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\."),
-        ("an API key with a provider prefix", r"^(?:sk|pk|rk|xai|AKIA|ghp|gho|sk-ant|sk-proj)[-_][A-Za-z0-9_-]{16,}$"),
+        (
+            "an API key with a provider prefix",
+            r"^(?:sk|pk|rk|xai|AKIA|ghp|gho|sk-ant|sk-proj)[-_][A-Za-z0-9_-]{16,}$",
+        ),
     ]
     .into_iter()
     .map(|(what, re)| (what, Regex::new(re).unwrap()))
@@ -116,8 +131,28 @@ static VALUE_FORMATS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
 });
 
 const DEFAULTS: &[&str] = &[
-    "password", "passw0rd", "pass", "admin", "root", "secret", "test", "testtest", "test123", "qwerty", "qwerty123",
-    "changeit", "default", "demo", "guest", "user", "letmein", "welcome", "abc123", "token", "dev", "local",
+    "password",
+    "passw0rd",
+    "pass",
+    "admin",
+    "root",
+    "secret",
+    "test",
+    "testtest",
+    "test123",
+    "qwerty",
+    "qwerty123",
+    "changeit",
+    "default",
+    "demo",
+    "guest",
+    "user",
+    "letmein",
+    "welcome",
+    "abc123",
+    "token",
+    "dev",
+    "local",
 ];
 
 /// What the value suggests. Never stored: only the verdict is.
@@ -129,14 +164,28 @@ pub(crate) fn evidence(key: &str, value: &str) -> Evidence {
     let lower = v.to_ascii_lowercase();
     let chars: Vec<char> = v.chars().collect();
     let same = chars.windows(2).all(|w| w[0] == w[1]);
-    let step = |d: i32| chars.len() >= 3 && chars.windows(2).all(|w| w[1] as i32 - w[0] as i32 == d);
+    let step =
+        |d: i32| chars.len() >= 3 && chars.windows(2).all(|w| w[1] as i32 - w[0] as i32 == d);
     let short_number = chars.len() <= 6 && chars.iter().all(char::is_ascii_digit);
-    let named_after_key = lower == key.to_ascii_lowercase() || lower.replace(['-', '_'], "") == key.to_ascii_lowercase().replace(['-', '_'], "");
-    if same || step(1) || step(-1) || short_number || named_after_key || DEFAULTS.contains(&lower.as_str()) {
+    let named_after_key = lower == key.to_ascii_lowercase()
+        || lower.replace(['-', '_'], "") == key.to_ascii_lowercase().replace(['-', '_'], "");
+    if same
+        || step(1)
+        || step(-1)
+        || short_number
+        || named_after_key
+        || DEFAULTS.contains(&lower.as_str())
+    {
         return Evidence::Trivial;
     }
-    let (letters, digits) = (chars.iter().any(|c| c.is_ascii_alphabetic()), chars.iter().any(char::is_ascii_digit));
-    let distinct = chars.iter().collect::<std::collections::BTreeSet<_>>().len();
+    let (letters, digits) = (
+        chars.iter().any(|c| c.is_ascii_alphabetic()),
+        chars.iter().any(char::is_ascii_digit),
+    );
+    let distinct = chars
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
     if chars.len() >= 20 && letters && digits && distinct * 2 >= chars.len().min(40) {
         return Evidence::Random;
     }
@@ -150,27 +199,58 @@ pub(crate) fn is_ci_file(path: &str) -> bool {
     let yaml = name.ends_with(".yml") || name.ends_with(".yaml");
     name == ".gitlab-ci.yml"
         || (yaml && (name.ends_with(".gitlab-ci.yml") || name.ends_with(".gitlab-ci.yaml")))
-        || (yaml && (lower.starts_with(".gitlab/") || lower.starts_with("ci/") || lower.contains("/ci/")))
+        || (yaml
+            && (lower.starts_with(".gitlab/")
+                || lower.starts_with("ci/")
+                || lower.contains("/ci/")))
 }
 
 /// Key fragments that name a secret. Bare `KEY` is deliberately absent: GitLab's own
 /// `cache: key:` would match it on nearly every pipeline.
 const SECRET_KEY: &[&str] = &[
-    "PASSWORD", "PASSWD", "PASSPHRASE", "PWD", "SECRET", "TOKEN", "API_KEY", "APIKEY",
-    "ACCESS_KEY", "PRIVATE_KEY", "SIGNING_KEY", "CREDENTIAL", "WEBHOOK", "DSN",
+    "PASSWORD",
+    "PASSWD",
+    "PASSPHRASE",
+    "PWD",
+    "SECRET",
+    "TOKEN",
+    "API_KEY",
+    "APIKEY",
+    "ACCESS_KEY",
+    "PRIVATE_KEY",
+    "SIGNING_KEY",
+    "CREDENTIAL",
+    "WEBHOOK",
+    "DSN",
 ];
 
 /// Fragments that make a secret-sounding key something else: who, where, how long.
 const NOT_SECRET: &[&str] = &[
-    "USER", "LOGIN", "EMAIL", "_ID", "_PATH", "_FILE", "_NAME", "_TYPE", "_LENGTH",
-    "_TTL", "_EXPIR", "_HEADER", "_SCOPE", "_ENABLED", "_DISABLED", "_REQUIRED",
+    "USER",
+    "LOGIN",
+    "EMAIL",
+    "_ID",
+    "_PATH",
+    "_FILE",
+    "_NAME",
+    "_TYPE",
+    "_LENGTH",
+    "_TTL",
+    "_EXPIR",
+    "_HEADER",
+    "_SCOPE",
+    "_ENABLED",
+    "_DISABLED",
+    "_REQUIRED",
 ];
 
 /// Initialisation variables of the official database images: they set the password
 /// of the service container the job starts, not of a real database.
 fn service_database_key(key: &str) -> bool {
     let k = key.to_ascii_uppercase();
-    ["MYSQL_", "MARIADB_", "POSTGRES_", "MONGO_INITDB_"].iter().any(|p| k.starts_with(p))
+    ["MYSQL_", "MARIADB_", "POSTGRES_", "MONGO_INITDB_"]
+        .iter()
+        .any(|p| k.starts_with(p))
 }
 
 impl SecretHit {
@@ -178,7 +258,10 @@ impl SecretHit {
     /// password.
     pub(crate) fn high(&self) -> bool {
         !self.commented
-            && !matches!(self.kind, SecretKind::ServiceDatabase | SecretKind::Identifier)
+            && !matches!(
+                self.kind,
+                SecretKind::ServiceDatabase | SecretKind::Identifier
+            )
             && self.evidence != Evidence::Trivial
     }
 
@@ -188,7 +271,9 @@ impl SecretHit {
     pub(crate) fn not_reported(&self) -> Option<&'static str> {
         match (self.kind, self.evidence) {
             (SecretKind::Identifier, _) => Some("names a key, signs nothing"),
-            (SecretKind::ServiceDatabase, Evidence::Trivial) => Some("trivial password of a test service container"),
+            (SecretKind::ServiceDatabase, Evidence::Trivial) => {
+                Some("trivial password of a test service container")
+            }
             _ => None,
         }
     }
@@ -200,10 +285,22 @@ impl SecretHit {
 /// that is a secret about to be published, not public config.
 pub(crate) fn browser_public_key(key: &str) -> bool {
     let k = key.to_ascii_uppercase();
-    let public = ["NUXT_PUBLIC_", "NEXT_PUBLIC_", "VITE_", "REACT_APP_", "VUE_APP_", "EXPO_PUBLIC_", "GATSBY_", "PUBLIC_"]
-        .iter()
-        .any(|p| k.starts_with(p));
-    public && !["SECRET", "PRIVATE", "PASSWORD", "PASSWD"].iter().any(|m| k.contains(m))
+    let public = [
+        "NUXT_PUBLIC_",
+        "NEXT_PUBLIC_",
+        "VITE_",
+        "REACT_APP_",
+        "VUE_APP_",
+        "EXPO_PUBLIC_",
+        "GATSBY_",
+        "PUBLIC_",
+    ]
+    .iter()
+    .any(|p| k.starts_with(p));
+    public
+        && !["SECRET", "PRIVATE", "PASSWORD", "PASSWD"]
+            .iter()
+            .any(|m| k.contains(m))
 }
 
 /// Names of the public half of a key pair: an access key ID, a public or publishable
@@ -214,13 +311,25 @@ pub(crate) fn identifier_key(key: &str) -> bool {
     if k.contains("SECRET") || k.contains("PRIVATE") {
         return false;
     }
-    ["ACCESS_KEY", "ACCESSKEY", "KEY_ID", "PUBLIC_KEY", "PUB_KEY", "PUBKEY", "PUBLISHABLE"].iter().any(|m| k.contains(m))
+    [
+        "ACCESS_KEY",
+        "ACCESSKEY",
+        "KEY_ID",
+        "PUBLIC_KEY",
+        "PUB_KEY",
+        "PUBKEY",
+        "PUBLISHABLE",
+    ]
+    .iter()
+    .any(|m| k.contains(m))
         || k.ends_with("_ID")
 }
 
 pub(crate) fn secret_key(key: &str) -> bool {
     let k = key.to_ascii_uppercase().replace(['-', '.'], "_");
-    SECRET_KEY.iter().any(|m| k.contains(m)) && !NOT_SECRET.iter().any(|m| k.contains(m)) && !browser_public_key(key)
+    SECRET_KEY.iter().any(|m| k.contains(m))
+        && !NOT_SECRET.iter().any(|m| k.contains(m))
+        && !browser_public_key(key)
 }
 
 /// A value that holds no credential: a reference resolved at run time, a
@@ -232,7 +341,9 @@ pub(crate) fn harmless(value: &str) -> bool {
 /// Public material only: SSH public keys (alone or in a list) or certificates, and
 /// nothing private.
 pub(crate) fn public_keys_only(value: &str) -> bool {
-    let ssh = ["ssh-rsa ", "ssh-ed25519 ", "ecdsa-sha2-", "sk-ssh-ed25519@"].iter().any(|p| value.contains(p));
+    let ssh = ["ssh-rsa ", "ssh-ed25519 ", "ecdsa-sha2-", "sk-ssh-ed25519@"]
+        .iter()
+        .any(|p| value.contains(p));
     let cert = value.contains("BEGIN CERTIFICATE");
     (ssh || cert) && !value.contains("PRIVATE")
 }
@@ -246,10 +357,12 @@ static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
 
 fn address(v: &str) -> bool {
     ADDRESS.is_match(v)
-        && !v
-            .split(['/', '.'])
-            .skip(1)
-            .any(|seg| seg.len() >= 20 && seg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':')))
+        && !v.split(['/', '.']).skip(1).any(|seg| {
+            seg.len() >= 20
+                && seg
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':'))
+        })
 }
 
 /// Why a value is not a credential, if it is not: a category, never the value.
@@ -281,11 +394,32 @@ pub(crate) fn harmless_reason(value: &str) -> Option<&'static str> {
         || ["changeme", "change_me", "redacted", "todo", "none", "null", "~", "your_", "example"]
             .iter()
             .any(|p| lower == *p || lower.starts_with(p));
-    let flag = ["true", "false", "yes", "no", "on", "off", "|", ">", "|-", ">-"].contains(&lower.as_str());
-    let file_like = [".json", ".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".jks", ".keystore", ".env", ".txt", ".yml", ".yaml"]
-        .iter()
-        .any(|ext| lower.ends_with(ext));
-    let path = v.starts_with('/') || v.starts_with("./") || v.starts_with("~/") || v.starts_with('.') || (file_like && !v.contains("://"));
+    let flag = [
+        "true", "false", "yes", "no", "on", "off", "|", ">", "|-", ">-",
+    ]
+    .contains(&lower.as_str());
+    let file_like = [
+        ".json",
+        ".pem",
+        ".key",
+        ".p12",
+        ".pfx",
+        ".crt",
+        ".cer",
+        ".jks",
+        ".keystore",
+        ".env",
+        ".txt",
+        ".yml",
+        ".yaml",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext));
+    let path = v.starts_with('/')
+        || v.starts_with("./")
+        || v.starts_with("~/")
+        || v.starts_with('.')
+        || (file_like && !v.contains("://"));
     let too_short = v.chars().count() < 3; // no real credential is this short
     if placeholder {
         Some("placeholder")
@@ -302,7 +436,10 @@ pub(crate) fn harmless_reason(value: &str) -> Option<&'static str> {
 
 /// The value without its quotes, escaped quotes (`\"…\"` inside an `echo`) included.
 fn unquote(value: &str) -> &str {
-    value.trim().trim_matches(|c| matches!(c, '"' | '\'' | '\\')).trim()
+    value
+        .trim()
+        .trim_matches(|c| matches!(c, '"' | '\'' | '\\'))
+        .trim()
 }
 
 /// A pointer into a secret store, not the secret: GCP `--set-secrets KEY=name:latest`
@@ -337,11 +474,17 @@ const VALUE: &str = r#"(\\?"(?:[^"\\]|\\.)*\\?"|\\?'[^']*'|[^\s"'#;]+)"#;
 /// YAML `KEY: value` — the whole line, so `token: …` inside a sentence in an `echo`
 /// or a comment is prose, not an assignment.
 static YAML_KV: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r#"^(?:-\s+)?["']?([A-Za-z_][A-Za-z0-9_.-]*)["']?\s*:\s+{VALUE}\s*(?:#.*)?$"#)).unwrap()
+    Regex::new(&format!(
+        r#"^(?:-\s+)?["']?([A-Za-z_][A-Za-z0-9_.-]*)["']?\s*:\s+{VALUE}\s*(?:#.*)?$"#
+    ))
+    .unwrap()
 });
 /// Shell `KEY=value`, anywhere on the line (`export`, inline env, form fields).
 static SHELL_KV: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r#"(?:^|[\s;&("'])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)={VALUE}"#)).unwrap()
+    Regex::new(&format!(
+        r#"(?:^|[\s;&("'])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)={VALUE}"#
+    ))
+    .unwrap()
 });
 static HEADER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)\b(private-token|job-token|deploy-token|x-api-key|api-key|authorization)\s*:\s*(?:(?:bearer|basic|token)\s+)?([^\s"'\\]+)"#).unwrap()
@@ -357,8 +500,14 @@ static URL_CRED: LazyLock<Regex> = LazyLock::new(|| {
 /// that a match is the credential itself, not something that resembles one.
 static KNOWN: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [
-        ("a GitLab access token", r"\bgl(?:pat|dt|cbt|ptt|rt|oas)-[A-Za-z0-9_-]{20,}"),
-        ("a GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})"),
+        (
+            "a GitLab access token",
+            r"\bgl(?:pat|dt|cbt|ptt|rt|oas)-[A-Za-z0-9_-]{20,}",
+        ),
+        (
+            "a GitHub token",
+            r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})",
+        ),
         ("a Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
         ("an AWS access key id", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
         ("a Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
@@ -369,7 +518,11 @@ static KNOWN: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     // The PEM armour is assembled, so this file never carries a key-shaped line.
     .chain(std::iter::once((
         "a private key block",
-        Regex::new(&format!("-----BEGIN (?:[A-Z]+ )?{}-----", ["PRIVATE", "KEY"].join(" "))).unwrap(),
+        Regex::new(&format!(
+            "-----BEGIN (?:[A-Z]+ )?{}-----",
+            ["PRIVATE", "KEY"].join(" ")
+        ))
+        .unwrap(),
     )))
     .collect()
 });
@@ -384,12 +537,32 @@ pub(crate) fn find_secrets(path: &str, content: &str) -> Vec<SecretHit> {
         let n = i + 1;
         let mut push = |key: &str, kind: SecretKind, value: &str| {
             if !out.iter().any(|h| h.line == n && h.key == key) {
-                let (len, fingerprint, evidence) = (unquote(value).chars().count(), fingerprint(value), evidence(key, value));
-                out.push(SecretHit { path: path.to_string(), line: n, key: key.to_string(), kind, commented, len, fingerprint, evidence });
+                let (len, fingerprint, evidence) = (
+                    unquote(value).chars().count(),
+                    fingerprint(value),
+                    evidence(key, value),
+                );
+                out.push(SecretHit {
+                    path: path.to_string(),
+                    line: n,
+                    key: key.to_string(),
+                    kind,
+                    commented,
+                    len,
+                    fingerprint,
+                    evidence,
+                });
             }
         };
-        for (what, m) in KNOWN.iter().filter_map(|(what, re)| re.find(line).map(|m| (*what, m))) {
-            let kind = if what.contains("access key id") { SecretKind::Identifier } else { SecretKind::KnownFormat(what) };
+        for (what, m) in KNOWN
+            .iter()
+            .filter_map(|(what, re)| re.find(line).map(|m| (*what, m)))
+        {
+            let kind = if what.contains("access key id") {
+                SecretKind::Identifier
+            } else {
+                SecretKind::KnownFormat(what)
+            };
             push("-", kind, m.as_str());
         }
         for c in HEADER.captures_iter(line) {
@@ -407,7 +580,10 @@ pub(crate) fn find_secrets(path: &str, content: &str) -> Vec<SecretHit> {
                 push("url", SecretKind::UrlCredential, &c[2]);
             }
         }
-        for c in YAML_KV.captures_iter(line).chain(SHELL_KV.captures_iter(line)) {
+        for c in YAML_KV
+            .captures_iter(line)
+            .chain(SHELL_KV.captures_iter(line))
+        {
             // A header written as `Authorization: …` is reported once, as a header.
             if secret_key(&c[1]) && !harmless(&c[2]) && !HEADER.is_match(line) {
                 let kind = if service_database_key(&c[1]) {
@@ -423,12 +599,23 @@ pub(crate) fn find_secrets(path: &str, content: &str) -> Vec<SecretHit> {
     }
     // The job's own connection to its service container (`DB_PASSWORD` equal to
     // `MYSQL_ROOT_PASSWORD` in the same file) is that throwaway password too.
-    let service: Vec<u64> = out.iter().filter(|h| h.kind == SecretKind::ServiceDatabase).map(|h| h.fingerprint).collect();
-    for h in out.iter_mut().filter(|h| h.kind == SecretKind::Assignment && service.contains(&h.fingerprint)) {
+    let service: Vec<u64> = out
+        .iter()
+        .filter(|h| h.kind == SecretKind::ServiceDatabase)
+        .map(|h| h.fingerprint)
+        .collect();
+    for h in out
+        .iter_mut()
+        .filter(|h| h.kind == SecretKind::Assignment && service.contains(&h.fingerprint))
+    {
         h.kind = SecretKind::ServiceDatabase;
     }
     // A bare credential on a line already reported under its key adds nothing.
-    let keyed: Vec<usize> = out.iter().filter(|h| h.key != "-").map(|h| h.line).collect();
+    let keyed: Vec<usize> = out
+        .iter()
+        .filter(|h| h.key != "-")
+        .map(|h| h.line)
+        .collect();
     out.retain(|h| h.key != "-" || !keyed.contains(&h.line));
     out
 }
@@ -449,14 +636,28 @@ pub(crate) struct Credential {
 }
 
 /// Group hits by value within this run: live credentials first, then the most copied.
-pub(crate) fn credentials<'a>(hits: impl IntoIterator<Item = (&'a str, &'a SecretHit)>) -> Vec<Credential> {
+pub(crate) fn credentials<'a>(
+    hits: impl IntoIterator<Item = (&'a str, &'a SecretHit)>,
+) -> Vec<Credential> {
     let mut by_value: Vec<(u64, Credential)> = Vec::new();
     for (repo, h) in hits {
-        let key = if h.key == "-" { h.kind.describe() } else { h.key.clone() };
+        let key = if h.key == "-" {
+            h.kind.describe()
+        } else {
+            h.key.clone()
+        };
         let i = match by_value.iter().position(|(f, _)| *f == h.fingerprint) {
             Some(i) => i,
             None => {
-                by_value.push((h.fingerprint, Credential { keys: Vec::new(), places: Vec::new(), live: false, evidence: h.evidence }));
+                by_value.push((
+                    h.fingerprint,
+                    Credential {
+                        keys: Vec::new(),
+                        places: Vec::new(),
+                        live: false,
+                        evidence: h.evidence,
+                    },
+                ));
                 by_value.len() - 1
             }
         };
@@ -464,7 +665,8 @@ pub(crate) fn credentials<'a>(hits: impl IntoIterator<Item = (&'a str, &'a Secre
         if !c.keys.contains(&key) {
             c.keys.push(key);
         }
-        c.places.push((repo.to_string(), h.path.clone(), h.line, h.commented));
+        c.places
+            .push((repo.to_string(), h.path.clone(), h.line, h.commented));
         c.live |= h.high();
     }
     let mut out: Vec<Credential> = by_value
@@ -476,15 +678,23 @@ pub(crate) fn credentials<'a>(hits: impl IntoIterator<Item = (&'a str, &'a Secre
             c
         })
         .collect();
-    out.sort_by(|a, b| (!a.live, std::cmp::Reverse(a.places.len()), &a.places).cmp(&(!b.live, std::cmp::Reverse(b.places.len()), &b.places)));
+    out.sort_by(|a, b| {
+        (!a.live, std::cmp::Reverse(a.places.len()), &a.places).cmp(&(
+            !b.live,
+            std::cmp::Reverse(b.places.len()),
+            &b.places,
+        ))
+    });
     out
 }
 
 /// Local files a CI definition includes (`include: 'path'`, `- local: path`), so the
 /// check follows the definition instead of stopping at the root file.
 pub(crate) fn local_includes(content: &str) -> Vec<String> {
-    static LOCAL: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?m)^\s*(?:-\s*)?(?:local:|include:)\s*["']?(/?[^\s"'*$]+\.ya?ml)["']?\s*$"#).unwrap());
+    static LOCAL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?m)^\s*(?:-\s*)?(?:local:|include:)\s*["']?(/?[^\s"'*$]+\.ya?ml)["']?\s*$"#)
+            .unwrap()
+    });
     let mut out: Vec<String> = LOCAL
         .captures_iter(content)
         .map(|c| c[1].trim_start_matches('/').to_string())
@@ -513,30 +723,75 @@ mod tests {
              # OLD_STORE_PASSWORD: {pw}\n"
         );
         let hits = find_secrets(".gitlab-ci.yml", &ci);
-        let keys: Vec<(&str, usize, bool)> = hits.iter().map(|h| (h.key.as_str(), h.line, h.commented)).collect();
-        assert_eq!(keys, vec![("DEPLOY_PASSWORD", 2, false), ("SIGNING_SECRET", 9, false), ("OLD_STORE_PASSWORD", 11, true)]);
-        assert!(hits.iter().all(|h| h.len == 19), "length is reported, the value is not");
+        let keys: Vec<(&str, usize, bool)> = hits
+            .iter()
+            .map(|h| (h.key.as_str(), h.line, h.commented))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                ("DEPLOY_PASSWORD", 2, false),
+                ("SIGNING_SECRET", 9, false),
+                ("OLD_STORE_PASSWORD", 11, true)
+            ]
+        );
+        assert!(
+            hits.iter().all(|h| h.len == 19),
+            "length is reported, the value is not"
+        );
         let debug = format!("{hits:?}");
         assert!(!debug.contains(&pw), "no value is kept anywhere in a hit");
     }
 
     #[test]
     fn secret_store_references_and_cut_placeholders_are_not_secrets() {
-        for v in ["mailer_password:latest", "api-key:3", "projects/p1/secrets/db/versions/2", "arn:aws:secretsmanager:eu-west-1:1:secret:x", "vault:secret/data/ci#token", "op://ci/deploy/password", "<your"] {
+        for v in [
+            "mailer_password:latest",
+            "api-key:3",
+            "projects/p1/secrets/db/versions/2",
+            "arn:aws:secretsmanager:eu-west-1:1:secret:x",
+            "vault:secret/data/ci#token",
+            "op://ci/deploy/password",
+            "<your",
+        ] {
             assert!(harmless_reason(v).is_some(), "{v} is not a secret");
         }
-        assert_eq!(harmless_reason("name:latest"), Some("reference to a secret store"));
-        for v in ["ci-bot@example.com", "10.0.0.5:6379", "redis.internal.example.com", "https://hooks.example.com/status", "https://auth.example.com/oauth/token"] {
+        assert_eq!(
+            harmless_reason("name:latest"),
+            Some("reference to a secret store")
+        );
+        for v in [
+            "ci-bot@example.com",
+            "10.0.0.5:6379",
+            "redis.internal.example.com",
+            "https://hooks.example.com/status",
+            "https://auth.example.com/oauth/token",
+        ] {
             assert!(harmless_reason(v).is_some(), "{v} is an address");
         }
         let hook = format!("https://hooks.example.com/services/T0/B0/{}", word(24));
         let bot = format!("https://api.example.org/bot123456:{}/send", word(30));
-        for v in [hook, bot, format!("https://ci:{}@git.example.com", word(12)), format!("https://x.example.com/a?token={}", word(12))] {
-            assert!(harmless_reason(&v).is_none(), "{v}: a URL carrying a credential still counts");
+        for v in [
+            hook,
+            bot,
+            format!("https://ci:{}@git.example.com", word(12)),
+            format!("https://x.example.com/a?token={}", word(12)),
+        ] {
+            assert!(
+                harmless_reason(&v).is_none(),
+                "{v}: a URL carrying a credential still counts"
+            );
         }
         let real = word(16);
-        for v in [format!("admin:{real}"), format!("perm:{real}"), real.clone()] {
-            assert!(harmless_reason(&v).is_none(), "a credential must still count");
+        for v in [
+            format!("admin:{real}"),
+            format!("perm:{real}"),
+            real.clone(),
+        ] {
+            assert!(
+                harmless_reason(&v).is_none(),
+                "a credential must still count"
+            );
         }
         let ci = "deploy:\n  script:\n    - gcloud run deploy app --set-secrets MAILER_PASSWORD=mailer_password:latest,MONITOR_API_KEY=monitor_api_key:latest\n";
         assert!(find_secrets(".gitlab-ci.yml", ci).is_empty());
@@ -545,10 +800,20 @@ mod tests {
     #[test]
     fn build_secret_mounts_are_references() {
         let ci = "build:\n  script:\n    - docker buildx build --secret id=npm_token,env=NPM_TOKEN --secret id=cfg,src=/run/cfg -t app .\n";
-        assert!(find_secrets(".gitlab-ci.yml", ci).is_empty(), "a mount names where the secret comes from");
-        assert_eq!(harmless_reason("id=registry_auth,env=CI_JOB_TOKEN"), Some("build secret mount (reads the value at build time)"));
+        assert!(
+            find_secrets(".gitlab-ci.yml", ci).is_empty(),
+            "a mount names where the secret comes from"
+        );
+        assert_eq!(
+            harmless_reason("id=registry_auth,env=CI_JOB_TOKEN"),
+            Some("build secret mount (reads the value at build time)")
+        );
         let real = format!("--secret {}", word(18));
-        assert_eq!(find_secrets(".gitlab-ci.yml", &format!("  - tool push {real}\n")).len(), 1, "a literal after --secret still counts");
+        assert_eq!(
+            find_secrets(".gitlab-ci.yml", &format!("  - tool push {real}\n")).len(),
+            1,
+            "a literal after --secret still counts"
+        );
     }
 
     #[test]
@@ -559,52 +824,119 @@ mod tests {
         );
         let hits = find_secrets(".gitlab-ci.yml", &ci);
         let got: Vec<(&str, bool)> = hits.iter().map(|h| (h.key.as_str(), h.high())).collect();
-        assert_eq!(got, vec![("MYSQL_ROOT_PASSWORD", false), ("DB_PASSWORD", false), ("MAIL_PASSWORD", true)]);
+        assert_eq!(
+            got,
+            vec![
+                ("MYSQL_ROOT_PASSWORD", false),
+                ("DB_PASSWORD", false),
+                ("MAIL_PASSWORD", true)
+            ]
+        );
     }
 
     #[test]
     fn the_value_says_whether_a_finding_is_real() {
         // Shapes assembled at run time: no credential-shaped literal in the tree.
         let quad = |s: &str| [s, s, s, s].join("-");
-        assert_eq!(evidence("STORE_PASSWORD", &quad("abcd")), Evidence::Format("an Apple app-specific password"));
-        assert_eq!(evidence("TRACKER_TOKEN", &format!("perm:{}", word(30))), Evidence::Format("a YouTrack permanent token"));
-        let mixed: String = (0..30u32).map(|i| char::from_digit((i * 7 + 3) % 36, 36).unwrap()).collect();
+        assert_eq!(
+            evidence("STORE_PASSWORD", &quad("abcd")),
+            Evidence::Format("an Apple app-specific password")
+        );
+        assert_eq!(
+            evidence("TRACKER_TOKEN", &format!("perm:{}", word(30))),
+            Evidence::Format("a YouTrack permanent token")
+        );
+        let mixed: String = (0..30u32)
+            .map(|i| char::from_digit((i * 7 + 3) % 36, 36).unwrap())
+            .collect();
         assert_eq!(evidence("API_TOKEN", &mixed), Evidence::Random);
-        assert_eq!(evidence("API_TOKEN", &"k3Q9zP".repeat(5)), Evidence::Unclear, "a repeated block is not random");
-        for v in ["2345678", "98765", "777", "zzzzzz", "welcome", "Guest", "4096"] {
+        assert_eq!(
+            evidence("API_TOKEN", &"k3Q9zP".repeat(5)),
+            Evidence::Unclear,
+            "a repeated block is not random"
+        );
+        for v in [
+            "2345678", "98765", "777", "zzzzzz", "welcome", "Guest", "4096",
+        ] {
             assert_eq!(evidence("TOOL_PASSWORD", v), Evidence::Trivial, "{v}");
         }
-        assert_eq!(evidence("DEPLOY_TOKEN", "deploy_token"), Evidence::Trivial, "named after its key");
-        assert_eq!(evidence("DB_PASSWORD", "Summer-River-42"), Evidence::Unclear);
-        let ci = format!("variables:\n  TOOL_PASSWORD: \"3456789\"\n  STORE_PASSWORD: '{}'\n", quad("wxyz"));
+        assert_eq!(
+            evidence("DEPLOY_TOKEN", "deploy_token"),
+            Evidence::Trivial,
+            "named after its key"
+        );
+        assert_eq!(
+            evidence("DB_PASSWORD", "Summer-River-42"),
+            Evidence::Unclear
+        );
+        let ci = format!(
+            "variables:\n  TOOL_PASSWORD: \"3456789\"\n  STORE_PASSWORD: '{}'\n",
+            quad("wxyz")
+        );
         let hits = find_secrets(".gitlab-ci.yml", &ci);
         let got: Vec<(&str, bool)> = hits.iter().map(|h| (h.key.as_str(), h.high())).collect();
-        assert_eq!(got, vec![("TOOL_PASSWORD", false), ("STORE_PASSWORD", true)], "trivial is MEDIUM, a known format stays HIGH");
+        assert_eq!(
+            got,
+            vec![("TOOL_PASSWORD", false), ("STORE_PASSWORD", true)],
+            "trivial is MEDIUM, a known format stays HIGH"
+        );
     }
 
     #[test]
     fn an_access_key_id_is_listed_but_not_a_live_secret() {
         let (id, secret) = (format!("{}{}", "AKIA", "Q7".repeat(8)), word(40));
-        let ci = format!("variables:\n  S3_ACCESS_KEY: {}\n  S3_SECRET_KEY: {secret}\n  - echo {id}\n", "m1n10".repeat(4));
+        let ci = format!(
+            "variables:\n  S3_ACCESS_KEY: {}\n  S3_SECRET_KEY: {secret}\n  - echo {id}\n",
+            "m1n10".repeat(4)
+        );
         let hits = find_secrets(".gitlab-ci.yml", &ci);
-        let got: Vec<(usize, SecretKind, bool)> = hits.iter().map(|h| (h.line, h.kind, h.high())).collect();
-        assert_eq!(got, vec![(2, SecretKind::Identifier, false), (3, SecretKind::Assignment, true), (4, SecretKind::Identifier, false)]);
-        assert!(identifier_key("AWS_ACCESS_KEY_ID") && identifier_key("STRIPE_PUBLISHABLE_KEY") && identifier_key("OAUTH_CLIENT_ID"));
-        assert!(!identifier_key("AWS_SECRET_ACCESS_KEY") && !identifier_key("DEPLOY_PRIVATE_KEY") && !identifier_key("API_KEY"));
+        let got: Vec<(usize, SecretKind, bool)> =
+            hits.iter().map(|h| (h.line, h.kind, h.high())).collect();
+        assert_eq!(
+            got,
+            vec![
+                (2, SecretKind::Identifier, false),
+                (3, SecretKind::Assignment, true),
+                (4, SecretKind::Identifier, false)
+            ]
+        );
+        assert!(
+            identifier_key("AWS_ACCESS_KEY_ID")
+                && identifier_key("STRIPE_PUBLISHABLE_KEY")
+                && identifier_key("OAUTH_CLIENT_ID")
+        );
+        assert!(
+            !identifier_key("AWS_SECRET_ACCESS_KEY")
+                && !identifier_key("DEPLOY_PRIVATE_KEY")
+                && !identifier_key("API_KEY")
+        );
     }
 
     #[test]
     fn one_value_copied_into_several_files_is_one_credential() {
         let (a, b) = (word(19), "q7".repeat(9));
-        let one = find_secrets(".gitlab-ci.yml", &format!("variables:\n  STORE_PASSWORD: {a}\n  WEBHOOK_TOKEN: {b}\n"));
-        let two = find_secrets("ci/release.yml", &format!("  - export UPLOAD_PASSWORD={a}\n# STORE_PASSWORD: {a}\n"));
-        let creds = credentials(one.iter().map(|h| ("acme/desktop", h)).chain(two.iter().map(|h| ("acme/netkit", h))));
+        let one = find_secrets(
+            ".gitlab-ci.yml",
+            &format!("variables:\n  STORE_PASSWORD: {a}\n  WEBHOOK_TOKEN: {b}\n"),
+        );
+        let two = find_secrets(
+            "ci/release.yml",
+            &format!("  - export UPLOAD_PASSWORD={a}\n# STORE_PASSWORD: {a}\n"),
+        );
+        let creds = credentials(
+            one.iter()
+                .map(|h| ("acme/desktop", h))
+                .chain(two.iter().map(|h| ("acme/netkit", h))),
+        );
         assert_eq!(creds.len(), 2, "two distinct values");
         assert_eq!(creds[0].keys, vec!["STORE_PASSWORD", "UPLOAD_PASSWORD"]);
         assert_eq!(creds[0].places.len(), 3, "copied three times, rotated once");
         assert!(creds[0].live && creds[1].live);
         assert_eq!(creds[1].keys, vec!["WEBHOOK_TOKEN"]);
-        assert!(!format!("{creds:?}").contains(&a), "grouping keeps no value either");
+        assert!(
+            !format!("{creds:?}").contains(&a),
+            "grouping keeps no value either"
+        );
     }
 
     #[test]
@@ -616,7 +948,8 @@ mod tests {
              \x20 - tool upload --password {tok} --user ci\n\
              \x20 - git clone https://ci:{tok}@git.example.com/g/p.git\n\
              \x20 - echo {}{}\n",
-            "glpat-", word(20)
+            "glpat-",
+            word(20)
         );
         let hits = find_secrets("ci/deploy.yml", &ci);
         let got: Vec<(usize, SecretKind)> = hits.iter().map(|h| (h.line, h.kind)).collect();
@@ -635,12 +968,30 @@ mod tests {
     #[test]
     fn placeholders_flags_and_paths_are_not_secrets() {
         let dollar = format!("  DEPLOY_PASSWORD: \"{}$9{}\"\n", word(4), word(4));
-        assert_eq!(find_secrets(".gitlab-ci.yml", &dollar).len(), 1, "a $ inside a literal is not a reference");
-        for v in ["\"\"", "'***'", "xxxx", "<your-token>", "changeme", "true", "/run/secrets/token", "|", "{{ .Token }}"] {
+        assert_eq!(
+            find_secrets(".gitlab-ci.yml", &dollar).len(),
+            1,
+            "a $ inside a literal is not a reference"
+        );
+        for v in [
+            "\"\"",
+            "'***'",
+            "xxxx",
+            "<your-token>",
+            "changeme",
+            "true",
+            "/run/secrets/token",
+            "|",
+            "{{ .Token }}",
+        ] {
             let hits = find_secrets(".gitlab-ci.yml", &format!("  DEPLOY_TOKEN: {v}\n"));
             assert!(hits.is_empty(), "{v} flagged");
         }
-        assert!(!secret_key("SECRET_DETECTION_DISABLED") && !secret_key("TOKEN_TTL") && !secret_key("key"));
+        assert!(
+            !secret_key("SECRET_DETECTION_DISABLED")
+                && !secret_key("TOKEN_TTL")
+                && !secret_key("key")
+        );
         assert!(secret_key("registry.password") && secret_key("SIGNING_PASSWORD"));
     }
 
@@ -652,30 +1003,52 @@ mod tests {
             r#"  - echo "Missing token: set it in the CI/CD settings?"; exit 1"#.to_string(),
             "  GOOGLE_APPLICATION_CREDENTIALS: .config/service_account.json".to_string(),
             format!("  MYSQL_ROOT_PASSWORD: {}", word(6)),
-            format!(r#"  - upload -F token={tok} -F "mode=upload" https://api.example.com/v1/files"#),
+            format!(
+                r#"  - upload -F token={tok} -F "mode=upload" https://api.example.com/v1/files"#
+            ),
             "# secret: don't commit it".to_string(),
         ]
         .join("\n");
         let hits = find_secrets(".gitlab-ci.yml", &ci);
-        let got: Vec<(usize, &str, SecretKind, bool)> = hits.iter().map(|h| (h.line, h.key.as_str(), h.kind, h.high())).collect();
+        let got: Vec<(usize, &str, SecretKind, bool)> = hits
+            .iter()
+            .map(|h| (h.line, h.key.as_str(), h.kind, h.high()))
+            .collect();
         assert_eq!(
             got,
-            vec![(4, "MYSQL_ROOT_PASSWORD", SecretKind::ServiceDatabase, false), (5, "token", SecretKind::Assignment, true)],
+            vec![
+                (4, "MYSQL_ROOT_PASSWORD", SecretKind::ServiceDatabase, false),
+                (5, "token", SecretKind::Assignment, true)
+            ],
             "an escaped reference, prose, a key-file path and a commented sentence are not secrets"
         );
     }
 
     #[test]
     fn ci_files_and_local_includes() {
-        for p in [".gitlab-ci.yml", "build.gitlab-ci.yml", ".gitlab/ci/release.yml", "ci/deploy.yaml", "pipelines/ci/x.yml"] {
+        for p in [
+            ".gitlab-ci.yml",
+            "build.gitlab-ci.yml",
+            ".gitlab/ci/release.yml",
+            "ci/deploy.yaml",
+            "pipelines/ci/x.yml",
+        ] {
             assert!(is_ci_file(p), "{p}");
         }
-        for p in ["docker-compose.yml", "config/app.yml", ".gitlab-ci.yml.bak", "ci/notes.md"] {
+        for p in [
+            "docker-compose.yml",
+            "config/app.yml",
+            ".gitlab-ci.yml.bak",
+            "ci/notes.md",
+        ] {
             assert!(!is_ci_file(p), "{p}");
         }
         let root = "include:\n  - local: '/ci/build.yml'\n  - local: ci/release.yml\n  - project: other/p\n    file: x.yml\n";
         assert_eq!(local_includes(root), vec!["ci/build.yml", "ci/release.yml"]);
-        assert_eq!(local_includes("include: '.gitlab/ci/all.yml'\n"), vec![".gitlab/ci/all.yml"]);
+        assert_eq!(
+            local_includes("include: '.gitlab/ci/all.yml'\n"),
+            vec![".gitlab/ci/all.yml"]
+        );
     }
 
     #[test]
@@ -687,7 +1060,10 @@ mod tests {
             format!("  DEPLOY_TOKEN: {}", word(30)),
         ]
         .join("\n");
-        let why: Vec<(usize, Option<&str>)> = find_secrets(".gitlab-ci.yml", &ci).iter().map(|h| (h.line, h.not_reported())).collect();
+        let why: Vec<(usize, Option<&str>)> = find_secrets(".gitlab-ci.yml", &ci)
+            .iter()
+            .map(|h| (h.line, h.not_reported()))
+            .collect();
         assert_eq!(
             why,
             vec![
@@ -701,11 +1077,22 @@ mod tests {
 
     #[test]
     fn front_end_build_variables_are_public_unless_named_secret() {
-        for k in ["NUXT_PUBLIC_TRACKING_DSN", "VITE_PAYMENT_CLIENT_TOKEN", "NEXT_PUBLIC_API_KEY", "REACT_APP_MAPS_KEY"] {
+        for k in [
+            "NUXT_PUBLIC_TRACKING_DSN",
+            "VITE_PAYMENT_CLIENT_TOKEN",
+            "NEXT_PUBLIC_API_KEY",
+            "REACT_APP_MAPS_KEY",
+        ] {
             assert!(browser_public_key(k), "{k}");
             assert!(!secret_key(k), "{k}");
         }
-        for k in ["NUXT_PUBLIC_API_SECRET", "VITE_ADMIN_PASSWORD", "NEXT_PUBLIC_PRIVATE_KEY", "BUILD_AUTH_TOKEN", "APP_PUBLIC_TOKEN"] {
+        for k in [
+            "NUXT_PUBLIC_API_SECRET",
+            "VITE_ADMIN_PASSWORD",
+            "NEXT_PUBLIC_PRIVATE_KEY",
+            "BUILD_AUTH_TOKEN",
+            "APP_PUBLIC_TOKEN",
+        ] {
             assert!(!browser_public_key(k), "{k}");
         }
     }

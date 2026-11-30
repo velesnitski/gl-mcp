@@ -112,13 +112,20 @@ pub async fn list_merge_requests(
 
     let mrs: Vec<Value> = client.get(&path, &params).await?;
 
-    Ok(render_list_merge_requests(summary_only, include_descriptions, mrs))
+    Ok(render_list_merge_requests(
+        summary_only,
+        include_descriptions,
+        mrs,
+    ))
 }
 
 /// Rendering half of [`list_merge_requests`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_list_merge_requests(summary_only: bool, include_descriptions: bool, mrs: Vec<Value>) -> String {
-
+pub(crate) fn render_list_merge_requests(
+    summary_only: bool,
+    include_descriptions: bool,
+    mrs: Vec<Value>,
+) -> String {
     if mrs.is_empty() {
         return "No merge requests found.".to_string();
     }
@@ -618,8 +625,12 @@ pub async fn get_mr_turnaround(
 
 /// Rendering half of [`get_mr_turnaround`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_get_mr_turnaround(project_id: &str, group_id: &str, days: u32, mrs: Vec<Value>) -> String {
-
+pub(crate) fn render_get_mr_turnaround(
+    project_id: &str,
+    group_id: &str,
+    days: u32,
+    mrs: Vec<Value>,
+) -> String {
     if mrs.is_empty() {
         return "No merged MRs found in this period.".to_string();
     }
@@ -777,13 +788,22 @@ pub async fn get_mr_dashboard(
         )
         .await?;
 
-    Ok(render_get_mr_dashboard(group_id, summary_only, mrs, chrono::Utc::now()))
+    Ok(render_get_mr_dashboard(
+        group_id,
+        summary_only,
+        mrs,
+        chrono::Utc::now(),
+    ))
 }
 
 /// Rendering half of [`get_mr_dashboard`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_get_mr_dashboard(group_id: &str, summary_only: bool, mrs: Vec<Value>, now: chrono::DateTime<chrono::Utc>) -> String {
-
+pub(crate) fn render_get_mr_dashboard(
+    group_id: &str,
+    summary_only: bool,
+    mrs: Vec<Value>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> String {
     if mrs.is_empty() {
         return format!("No open MRs in group {group_id}.");
     }
@@ -1407,7 +1427,11 @@ pub async fn get_org_mr_dashboard(client: &GitLabClient, group_ids: &[&str]) -> 
     for &group_id in group_ids {
         let path = format!("/groups/{}/merge_requests", urlencoding::encode(group_id));
         let mrs: Vec<Value> = fan
-            .take(client.get(&path, &[("state", "opened"), ("per_page", "100")]).await)
+            .take(
+                client
+                    .get(&path, &[("state", "opened"), ("per_page", "100")])
+                    .await,
+            )
             .unwrap_or_default();
 
         let mut gs = GroupStats {
@@ -1720,13 +1744,22 @@ pub async fn get_mr_discussions(
 
     let discussions: Vec<Value> = client.get(&path, &[("per_page", "100")]).await?;
 
-    Ok(render_get_mr_discussions(project_id, mr_iid, summary_only, discussions))
+    Ok(render_get_mr_discussions(
+        project_id,
+        mr_iid,
+        summary_only,
+        discussions,
+    ))
 }
 
 /// Rendering half of [`get_mr_discussions`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_get_mr_discussions(project_id: &str, mr_iid: u64, summary_only: bool, discussions: Vec<Value>) -> String {
-
+pub(crate) fn render_get_mr_discussions(
+    project_id: &str,
+    mr_iid: u64,
+    summary_only: bool,
+    discussions: Vec<Value>,
+) -> String {
     if discussions.is_empty() {
         return format!("No discussions on !{mr_iid}.");
     }
@@ -2055,13 +2088,24 @@ pub async fn get_review_load(
         )
         .await?;
 
-    Ok(render_get_review_load(project_id, group_id, days, summary_only, mrs))
+    Ok(render_get_review_load(
+        project_id,
+        group_id,
+        days,
+        summary_only,
+        mrs,
+    ))
 }
 
 /// Rendering half of [`get_review_load`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_get_review_load(project_id: &str, group_id: &str, days: u32, summary_only: bool, mrs: Vec<Value>) -> String {
-
+pub(crate) fn render_get_review_load(
+    project_id: &str,
+    group_id: &str,
+    days: u32,
+    summary_only: bool,
+    mrs: Vec<Value>,
+) -> String {
     if mrs.is_empty() {
         return "No merged MRs in this period.".to_string();
     }
@@ -2478,12 +2522,17 @@ mod tests {
         ];
         assert_eq!(super::render_diff_stats(&diffs), "2 files (+3, -1)");
         assert_eq!(super::render_diff_stats(&diffs[1..]), "1 file (+1, -0)");
-        assert_eq!(super::render_diff_stats(&[]), "no changes against the target branch");
+        assert_eq!(
+            super::render_diff_stats(&[]),
+            "no changes against the target branch"
+        );
     }
 
     /// Fixed clock so ages and staleness are reproducible.
     fn now() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-01-20T12:00:00Z").unwrap().with_timezone(&chrono::Utc)
+        chrono::DateTime::parse_from_rfc3339("2026-01-20T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc)
     }
 
     /// Synthetic merge requests covering every branch the renderers take: drafts,
@@ -2524,13 +2573,34 @@ mod tests {
     #[test]
     fn golden_mr_renderers() {
         let mrs = mr_fixtures();
-        assert_golden("mrs/list.md", &render_list_merge_requests(false, true, mrs.clone()));
-        assert_golden("mrs/list_summary.txt", &render_list_merge_requests(true, false, mrs.clone()));
-        assert_golden("mrs/turnaround.md", &render_get_mr_turnaround("", "acme", 30, mrs.clone()));
-        assert_golden("mrs/dashboard.md", &render_get_mr_dashboard("acme", false, mrs.clone(), now()));
-        assert_golden("mrs/dashboard_summary.txt", &render_get_mr_dashboard("acme", true, mrs.clone(), now()));
-        assert_golden("mrs/review_load.md", &render_get_review_load("", "acme", 30, false, mrs.clone()));
-        assert_golden("mrs/review_load_summary.txt", &render_get_review_load("", "acme", 30, true, mrs));
+        assert_golden(
+            "mrs/list.md",
+            &render_list_merge_requests(false, true, mrs.clone()),
+        );
+        assert_golden(
+            "mrs/list_summary.txt",
+            &render_list_merge_requests(true, false, mrs.clone()),
+        );
+        assert_golden(
+            "mrs/turnaround.md",
+            &render_get_mr_turnaround("", "acme", 30, mrs.clone()),
+        );
+        assert_golden(
+            "mrs/dashboard.md",
+            &render_get_mr_dashboard("acme", false, mrs.clone(), now()),
+        );
+        assert_golden(
+            "mrs/dashboard_summary.txt",
+            &render_get_mr_dashboard("acme", true, mrs.clone(), now()),
+        );
+        assert_golden(
+            "mrs/review_load.md",
+            &render_get_review_load("", "acme", 30, false, mrs.clone()),
+        );
+        assert_golden(
+            "mrs/review_load_summary.txt",
+            &render_get_review_load("", "acme", 30, true, mrs),
+        );
     }
 
     #[test]
@@ -2548,11 +2618,23 @@ mod tests {
                 {"author": {"username": "bot"}, "body": "added 1 commit", "created_at": "2026-01-02T09:05:00Z",
                  "resolvable": false, "system": true}]}),
         ];
-        assert_golden("mrs/discussions.md", &render_get_mr_discussions("acme/core/api", 1, false, discussions.clone()));
-        assert_golden("mrs/discussions_summary.txt", &render_get_mr_discussions("acme/core/api", 1, true, discussions));
+        assert_golden(
+            "mrs/discussions.md",
+            &render_get_mr_discussions("acme/core/api", 1, false, discussions.clone()),
+        );
+        assert_golden(
+            "mrs/discussions_summary.txt",
+            &render_get_mr_discussions("acme/core/api", 1, true, discussions),
+        );
     }
 
-    fn merged(iid: u64, author: &str, merger: &str, created: &str, merged_at: &str) -> serde_json::Value {
+    fn merged(
+        iid: u64,
+        author: &str,
+        merger: &str,
+        created: &str,
+        merged_at: &str,
+    ) -> serde_json::Value {
         json!({"iid": iid, "title": format!("change {iid}"), "author": {"username": author},
                "merged_by": {"username": merger}, "created_at": created, "merged_at": merged_at,
                "web_url": format!("https://git.example.com/acme/api/-/merge_requests/{iid}")})
@@ -2560,14 +2642,40 @@ mod tests {
 
     #[test]
     fn turnaround_averages_over_several_mrs_and_keeps_a_full_day_in_hours() {
-        let out = render_get_mr_turnaround("", "acme", 30, vec![
-            merged(1, "ada", "lin", "2026-01-01T00:00:00Z", "2026-01-01T02:00:00Z"), // 2h
-            merged(2, "ada", "lin", "2026-01-02T00:00:00Z", "2026-01-02T06:00:00Z"), // 6h
-            merged(3, "sam", "sam", "2026-01-03T00:00:00Z", "2026-01-04T00:00:00Z"), // exactly 24h
-        ]);
+        let out = render_get_mr_turnaround(
+            "",
+            "acme",
+            30,
+            vec![
+                merged(
+                    1,
+                    "ada",
+                    "lin",
+                    "2026-01-01T00:00:00Z",
+                    "2026-01-01T02:00:00Z",
+                ), // 2h
+                merged(
+                    2,
+                    "ada",
+                    "lin",
+                    "2026-01-02T00:00:00Z",
+                    "2026-01-02T06:00:00Z",
+                ), // 6h
+                merged(
+                    3,
+                    "sam",
+                    "sam",
+                    "2026-01-03T00:00:00Z",
+                    "2026-01-04T00:00:00Z",
+                ), // exactly 24h
+            ],
+        );
         assert!(out.contains("- @ada: 2 MRs, avg 4.0h"), "{out}");
         assert!(out.contains("- @lin: 2 MRs merged, avg 4.0h"), "{out}");
-        assert!(out.contains("— 24.0h"), "exactly a day is still shown in hours: {out}");
+        assert!(
+            out.contains("— 24.0h"),
+            "exactly a day is still shown in hours: {out}"
+        );
     }
 
     fn opened(iid: u64, created: &str) -> serde_json::Value {
@@ -2577,18 +2685,41 @@ mod tests {
 
     #[test]
     fn an_mr_exactly_a_week_old_is_not_stale() {
-        let at_limit = render_get_mr_dashboard("acme", false, vec![opened(1, "2026-01-13T12:00:00Z")], now());
-        assert!(at_limit.contains("| Stale (>7d) | 0 |"), "{at_limit}");
-        assert!(!at_limit.contains("Stale MRs"), "no stale section without stale MRs");
-        let over = render_get_mr_dashboard("acme", false, vec![opened(1, "2026-01-13T11:00:00Z")], now());
-        assert!(over.contains("| Stale (>7d) | 1 |") && over.contains("Stale MRs"), "{over}");
-        // With a stale MR present, the one exactly a week old is still not listed.
-        let both = render_get_mr_dashboard(
-            "acme", false,
-            vec![opened(1, "2026-01-13T11:00:00Z"), opened(2, "2026-01-13T12:00:00Z")],
+        let at_limit = render_get_mr_dashboard(
+            "acme",
+            false,
+            vec![opened(1, "2026-01-13T12:00:00Z")],
             now(),
         );
-        assert!(both.contains("acme/api!1 ") && !both.contains("acme/api!2 "), "{both}");
+        assert!(at_limit.contains("| Stale (>7d) | 0 |"), "{at_limit}");
+        assert!(
+            !at_limit.contains("Stale MRs"),
+            "no stale section without stale MRs"
+        );
+        let over = render_get_mr_dashboard(
+            "acme",
+            false,
+            vec![opened(1, "2026-01-13T11:00:00Z")],
+            now(),
+        );
+        assert!(
+            over.contains("| Stale (>7d) | 1 |") && over.contains("Stale MRs"),
+            "{over}"
+        );
+        // With a stale MR present, the one exactly a week old is still not listed.
+        let both = render_get_mr_dashboard(
+            "acme",
+            false,
+            vec![
+                opened(1, "2026-01-13T11:00:00Z"),
+                opened(2, "2026-01-13T12:00:00Z"),
+            ],
+            now(),
+        );
+        assert!(
+            both.contains("acme/api!1 ") && !both.contains("acme/api!2 "),
+            "{both}"
+        );
     }
 
     fn reviewed(reviewers: &[&str]) -> serde_json::Value {
@@ -2599,18 +2730,40 @@ mod tests {
     fn review_load_counts_bus_factor_scope_and_the_seventy_percent_line() {
         // 4 + 1 + 1 reviews: the top two reach 80% (5/6), so the bus factor is 2.
         let mrs = vec![
-            reviewed(&["ada", "lin"]), reviewed(&["ada", "sam"]), reviewed(&["ada"]), reviewed(&["ada"]), reviewed(&[]),
+            reviewed(&["ada", "lin"]),
+            reviewed(&["ada", "sam"]),
+            reviewed(&["ada"]),
+            reviewed(&["ada"]),
+            reviewed(&[]),
         ];
         let out = render_get_review_load("acme/api", "", 30, false, mrs.clone());
-        assert!(out.contains("## Code Review Load: acme/api"), "project scope when no group: {out}");
+        assert!(
+            out.contains("## Code Review Load: acme/api"),
+            "project scope when no group: {out}"
+        );
         assert!(out.contains("**Bus factor:** 2"), "{out}");
-        assert!(out.contains("across 4 MRs"), "the MR without reviewers is not counted: {out}");
+        assert!(
+            out.contains("across 4 MRs"),
+            "the MR without reviewers is not counted: {out}"
+        );
         // Exactly 70% is not flagged; above it is.
-        let seventy: Vec<_> = (0..7).map(|_| reviewed(&["ada"])).chain((0..3).map(|_| reviewed(&["lin"]))).collect();
-        assert!(render_get_review_load("", "g", 30, false, seventy.clone()).contains("reasonably distributed"));
+        let seventy: Vec<_> = (0..7)
+            .map(|_| reviewed(&["ada"]))
+            .chain((0..3).map(|_| reviewed(&["lin"])))
+            .collect();
+        assert!(
+            render_get_review_load("", "g", 30, false, seventy.clone())
+                .contains("reasonably distributed")
+        );
         assert!(!render_get_review_load("", "g", 30, true, seventy).contains(">70%"));
-        let heavy: Vec<_> = (0..8).map(|_| reviewed(&["ada"])).chain((0..2).map(|_| reviewed(&["lin"]))).collect();
-        assert!(render_get_review_load("", "g", 30, false, heavy.clone()).contains("Distribute reviews more evenly"));
+        let heavy: Vec<_> = (0..8)
+            .map(|_| reviewed(&["ada"]))
+            .chain((0..2).map(|_| reviewed(&["lin"])))
+            .collect();
+        assert!(
+            render_get_review_load("", "g", 30, false, heavy.clone())
+                .contains("Distribute reviews more evenly")
+        );
         assert!(render_get_review_load("", "g", 30, true, heavy).contains("(top reviewer >70%)"));
     }
 

@@ -948,20 +948,23 @@ pub async fn generate_team_report(
                     }
                 }
 
-                (fan, DevStats {
-                    username: username.to_string(),
-                    mrs_merged: merged_mrs.len() as u64,
-                    mrs_reviewed: reviewed_mrs.len() as u64,
-                    reviewed_authors,
-                    approvals_given: approvals,
-                    avg_merge_hours: avg_merge,
-                    mr_comments: comments,
-                    commits: dev_commits,
-                    additions: total_additions,
-                    deletions: total_deletions,
-                    files_changed: total_files,
-                    mr_sizes: (mr_small, mr_medium, mr_large),
-                })
+                (
+                    fan,
+                    DevStats {
+                        username: username.to_string(),
+                        mrs_merged: merged_mrs.len() as u64,
+                        mrs_reviewed: reviewed_mrs.len() as u64,
+                        reviewed_authors,
+                        approvals_given: approvals,
+                        avg_merge_hours: avg_merge,
+                        mr_comments: comments,
+                        commits: dev_commits,
+                        additions: total_additions,
+                        deletions: total_deletions,
+                        files_changed: total_files,
+                        mr_sizes: (mr_small, mr_medium, mr_large),
+                    },
+                )
             }
         })
         .collect();
@@ -1351,7 +1354,10 @@ footer{{margin-top:48px;padding-top:16px;border-top:1px solid #21262d;color:#484
     );
 
     if let Some(w) = warning {
-        let banner = format!("<div class=\"issue warn\"><b>Partial data</b><div class=\"m\">{}</div></div>\n", htmlescape(w.trim()));
+        let banner = format!(
+            "<div class=\"issue warn\"><b>Partial data</b><div class=\"m\">{}</div></div>\n",
+            htmlescape(w.trim())
+        );
         html = html.replacen("<body>\n", &format!("<body>\n{banner}"), 1);
     }
     Ok(html)

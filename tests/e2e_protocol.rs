@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use gl_mcp::config::{Config, GitLabInstance};
 use gl_mcp::server::GlMcpServer;
-use rmcp::model::{CallToolRequestParams, Tool};
 use rmcp::ServiceExt;
-use serde_json::{json, Map, Value};
+use rmcp::model::{CallToolRequestParams, Tool};
+use serde_json::{Map, Value, json};
 
 /// Tools that legitimately answer without GitLab: they read embedded rules or the
 /// local teams file, or validate input that is already in the arguments.
@@ -36,7 +36,10 @@ fn isolate_home() -> std::path::PathBuf {
         std::env::remove_var("GITLAB_ANALYTICS_FILE");
         // The vulnerability database is an outside service too: keep tests offline.
         std::env::set_var("OSV_API_URL", format!("http://127.0.0.1:{}", closed_port()));
-        std::env::set_var("ENDOFLIFE_API_URL", format!("http://127.0.0.1:{}", closed_port()));
+        std::env::set_var(
+            "ENDOFLIFE_API_URL",
+            format!("http://127.0.0.1:{}", closed_port()),
+        );
     }
     dir
 }
@@ -66,7 +69,10 @@ type Client = rmcp::service::RunningService<rmcp::RoleClient, ()>;
 async fn connect(cfg: Config) -> Client {
     let (server_io, client_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(async move {
-        let running = GlMcpServer::new(cfg).serve(server_io).await.expect("server starts");
+        let running = GlMcpServer::new(cfg)
+            .serve(server_io)
+            .await
+            .expect("server starts");
         let _ = running.waiting().await;
     });
     ().serve(client_io).await.expect("client connects")
@@ -78,7 +84,11 @@ fn schema_type(schema: &Value) -> &str {
         return t;
     }
     if let Some(arr) = schema["type"].as_array() {
-        return arr.iter().filter_map(Value::as_str).find(|t| *t != "null").unwrap_or("null");
+        return arr
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|t| *t != "null")
+            .unwrap_or("null");
     }
     for key in ["anyOf", "oneOf"] {
         if let Some(alts) = schema[key].as_array() {
@@ -118,20 +128,37 @@ async fn every_tool_survives_an_unreachable_gitlab() {
     let client = connect(config(closed_port(), false)).await;
 
     let tools = client.list_all_tools().await.expect("tools/list");
-    assert!(tools.len() >= 100, "full toolset is listed over the wire (got {})", tools.len());
+    assert!(
+        tools.len() >= 100,
+        "full toolset is listed over the wire (got {})",
+        tools.len()
+    );
 
     let mut outcomes: BTreeMap<String, &'static str> = BTreeMap::new();
     for tool in &tools {
         let name = tool.name.to_string();
-        let call = client.call_tool(CallToolRequestParams::new(tool.name.clone()).with_arguments(minimal_args(tool)));
+        let call = client.call_tool(
+            CallToolRequestParams::new(tool.name.clone()).with_arguments(minimal_args(tool)),
+        );
         let outcome = match tokio::time::timeout(Duration::from_secs(20), call).await {
             Err(_) => "HUNG",
             Ok(Err(_)) => "protocol-error",
             Ok(Ok(r)) if r.is_error == Some(true) => "tool-error",
             Ok(Ok(r)) => {
                 if std::env::var_os("E2E_PEEK").is_some() {
-                    let text: String = r.content.iter().filter_map(|c| c.as_text()).map(|t| t.text.clone()).collect();
-                    eprintln!("=== {name}: {}", text.chars().take(300).collect::<String>().replace('\n', " | "));
+                    let text: String = r
+                        .content
+                        .iter()
+                        .filter_map(|c| c.as_text())
+                        .map(|t| t.text.clone())
+                        .collect();
+                    eprintln!(
+                        "=== {name}: {}",
+                        text.chars()
+                            .take(300)
+                            .collect::<String>()
+                            .replace('\n', " | ")
+                    );
                 }
                 "success"
             }
@@ -139,7 +166,11 @@ async fn every_tool_survives_an_unreachable_gitlab() {
         outcomes.insert(name, outcome);
     }
 
-    let hung: Vec<_> = outcomes.iter().filter(|(_, o)| **o == "HUNG").map(|(n, _)| n).collect();
+    let hung: Vec<_> = outcomes
+        .iter()
+        .filter(|(_, o)| **o == "HUNG")
+        .map(|(n, _)| n)
+        .collect();
     assert!(hung.is_empty(), "tools that never answered: {hung:?}");
 
     // Success without GitLab is only possible for tools that need no GitLab. Anything
@@ -149,17 +180,28 @@ async fn every_tool_survives_an_unreachable_gitlab() {
         .filter(|(n, o)| **o == "success" && !OFFLINE_TOOLS.contains(&n.as_str()))
         .map(|(n, _)| n)
         .collect();
-    assert!(fabricated.is_empty(), "success with GitLab unreachable: {fabricated:?}");
+    assert!(
+        fabricated.is_empty(),
+        "success with GitLab unreachable: {fabricated:?}"
+    );
 
     // The server introduces itself by name and the running crate version.
-    let info = client.peer_info().expect("server info received at initialize");
+    let info = client
+        .peer_info()
+        .expect("server info received at initialize");
     // The name carries the version on purpose: clients label the server by it.
-    let server = info.server_info.as_ref().expect("server_info sent at initialize");
+    let server = info
+        .server_info
+        .as_ref()
+        .expect("server_info sent at initialize");
     assert_eq!(server.name, concat!("gl-mcp v", env!("CARGO_PKG_VERSION")));
     assert_eq!(server.version, env!("CARGO_PKG_VERSION"));
 
     // The server is still alive and answering after every tool has failed once.
-    assert_eq!(client.list_all_tools().await.expect("still serving").len(), tools.len());
+    assert_eq!(
+        client.list_all_tools().await.expect("still serving").len(),
+        tools.len()
+    );
 
     let _ = client.cancel().await;
     let _ = std::fs::remove_dir_all(home);
@@ -177,14 +219,19 @@ async fn read_only_mode_hides_write_tools_on_the_wire() {
         .map(|t| t.name.to_string())
         .collect();
     for w in gl_mcp::tools::WRITE_TOOLS {
-        assert!(!names.iter().any(|n| n == w), "read-only server lists write tool {w}");
+        assert!(
+            !names.iter().any(|n| n == w),
+            "read-only server lists write tool {w}"
+        );
     }
     // Calling a hidden write tool by name is refused, not executed.
     let refused = client
-        .call_tool(CallToolRequestParams::new("delete_project").with_arguments(Map::from_iter([
+        .call_tool(
+            CallToolRequestParams::new("delete_project").with_arguments(Map::from_iter([
                 ("project_id".to_string(), json!("group/project")),
                 ("confirm_full_path".to_string(), json!("group/project")),
-            ])))
+            ])),
+        )
         .await;
     assert!(
         refused.is_err() || refused.as_ref().is_ok_and(|r| r.is_error == Some(true)),
@@ -215,20 +262,32 @@ async fn tool_surface_matches_the_published_contract() {
         })
         .collect();
     let actual = serde_json::to_string_pretty(&surface).unwrap() + "\n";
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/tool_surface.json");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/tool_surface.json");
     if std::env::var_os("UPDATE_GOLDEN").is_some() {
         std::fs::write(&path, &actual).unwrap();
     } else {
-        let expected = std::fs::read_to_string(&path).expect("tool_surface.json — run with UPDATE_GOLDEN=1");
+        let expected =
+            std::fs::read_to_string(&path).expect("tool_surface.json — run with UPDATE_GOLDEN=1");
         if actual != expected {
             let a: Vec<Value> = serde_json::from_str(&actual).unwrap();
             let e: Vec<Value> = serde_json::from_str(&expected).unwrap();
-            let names = |v: &[Value]| v.iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+            let names = |v: &[Value]| {
+                v.iter()
+                    .map(|t| t["name"].as_str().unwrap().to_string())
+                    .collect::<Vec<_>>()
+            };
             let (an, en) = (names(&a), names(&e));
             let added: Vec<_> = an.iter().filter(|n| !en.contains(n)).collect();
             let removed: Vec<_> = en.iter().filter(|n| !an.contains(n)).collect();
-            let changed: Vec<_> = a.iter().filter(|t| e.iter().any(|x| x["name"] == t["name"] && x != *t)).map(|t| t["name"].as_str().unwrap()).collect();
-            panic!("tool surface changed — added {added:?}, removed {removed:?}, changed {changed:?}. Review, then UPDATE_GOLDEN=1.");
+            let changed: Vec<_> = a
+                .iter()
+                .filter(|t| e.iter().any(|x| x["name"] == t["name"] && x != *t))
+                .map(|t| t["name"].as_str().unwrap())
+                .collect();
+            panic!(
+                "tool surface changed — added {added:?}, removed {removed:?}, changed {changed:?}. Review, then UPDATE_GOLDEN=1."
+            );
         }
     }
     let _ = client.cancel().await;
@@ -244,19 +303,33 @@ async fn secret_arguments_never_reach_the_analytics_log() {
     // Assembled at runtime: no secret-shaped literal sits in this file.
     let secret = ["e2e", "-marker-", &std::process::id().to_string(), "-zz"].concat();
     let result = client
-        .call_tool(CallToolRequestParams::new("set_ci_variable").with_arguments(Map::from_iter([
+        .call_tool(
+            CallToolRequestParams::new("set_ci_variable").with_arguments(Map::from_iter([
                 ("project_id".to_string(), json!("group/project")),
                 ("key".to_string(), json!("DEPLOY_TOKEN")),
                 ("value".to_string(), json!(secret)),
-            ])))
+            ])),
+        )
         .await
         .expect("call completes");
-    let text: String = result.content.iter().filter_map(|c| c.as_text()).map(|t| t.text.clone()).collect();
+    let text: String = result
+        .content
+        .iter()
+        .filter_map(|c| c.as_text())
+        .map(|t| t.text.clone())
+        .collect();
     assert!(!text.contains(&secret), "the response echoed the secret");
 
-    let log = std::fs::read_to_string(home.join(".gl-mcp/analytics.log")).expect("the call was logged");
-    assert!(log.contains("set_ci_variable"), "analytics records the call itself");
-    assert!(!log.contains(&secret), "analytics log contains a secret argument");
+    let log =
+        std::fs::read_to_string(home.join(".gl-mcp/analytics.log")).expect("the call was logged");
+    assert!(
+        log.contains("set_ci_variable"),
+        "analytics records the call itself"
+    );
+    assert!(
+        !log.contains(&secret),
+        "analytics log contains a secret argument"
+    );
     let _ = client.cancel().await;
     let _ = std::fs::remove_dir_all(home);
 }

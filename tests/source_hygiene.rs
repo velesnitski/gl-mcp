@@ -37,9 +37,16 @@ fn no_control_characters_in_sources() {
         for (i, b) in bytes.iter().enumerate() {
             if *b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r') {
                 let line = bytes[..i].iter().filter(|c| **c == b'\n').count() + 1;
-                hits.push(format!("{}:{line}: 0x{b:02x}", f.strip_prefix(root).unwrap().display()));
+                hits.push(format!(
+                    "{}:{line}: 0x{b:02x}",
+                    f.strip_prefix(root).unwrap().display()
+                ));
             }
         }
     }
-    assert!(hits.is_empty(), "control characters in source:\n{}", hits.join("\n"));
+    assert!(
+        hits.is_empty(),
+        "control characters in source:\n{}",
+        hits.join("\n")
+    );
 }

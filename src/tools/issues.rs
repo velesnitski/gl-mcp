@@ -51,7 +51,6 @@ pub async fn search_issues(
 /// Rendering half of [`search_issues`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_search_issues(per_page: u32, issues: Vec<Value>) -> String {
-
     if issues.is_empty() {
         return "No issues found.".to_string();
     }
@@ -298,7 +297,6 @@ pub async fn list_labels(client: &GitLabClient, project_id: &str) -> Result<Stri
 /// Rendering half of [`list_labels`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_list_labels(labels: Vec<Value>) -> String {
-
     if labels.is_empty() {
         return "No labels found.".to_string();
     }
@@ -375,7 +373,6 @@ pub async fn get_milestones(
 /// Rendering half of [`get_milestones`]: data in, text out — testable without GitLab.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_get_milestones(milestones: Vec<Value>) -> String {
-
     if milestones.is_empty() {
         return "No milestones found.".to_string();
     }
