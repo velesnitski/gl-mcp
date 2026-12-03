@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures::future::join_all;
+use futures::{StreamExt, stream};
 use serde_json::{Value, json};
 
 use crate::client::GitLabClient;
@@ -261,6 +262,13 @@ const MAX_CI_FILES_PER_REPO: usize = 10;
 const MAX_INFRA_FILES_PER_REPO: usize = 40;
 /// Tree pages (100 entries each) walked per repository.
 const TREE_PAGES: usize = 20;
+/// Repositories scanned at once. Bounded; results are put back in target order, so the
+/// report is identical to a one-at-a-time scan; GitLab 429s are retried by the client.
+const REPO_CONCURRENCY: usize = 16;
+/// File downloads in flight within one repository scan.
+const FILE_CONCURRENCY: usize = 4;
+/// Advisory records fetched from OSV at once.
+const ADVISORY_CONCURRENCY: usize = 16;
 
 /// What one repository contributed.
 #[derive(Debug, Default)]
@@ -489,6 +497,8 @@ impl UpgradeTarget {
     }
 }
 
+#[cfg(test)]
+mod concurrency_tests;
 #[cfg(test)]
 mod tests;
 

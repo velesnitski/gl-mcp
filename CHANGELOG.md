@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.15.1] - 2026-12-03
+
+### Changed
+
+- Dependency audit: repositories are scanned through a bounded concurrent pool
+  with results restored to target order, file downloads within a repository and
+  advisory lookups run concurrently, and each phase logs its duration. Same
+  report, much shorter runs on large groups (ADR 087).
+
 ## [2.15.0] - 2026-12-03
 
 ### Added

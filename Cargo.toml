@@ -1,6 +1,6 @@
 [package]
 name = "gl-mcp"
-version = "2.15.0"
+version = "2.15.1"
 edition = "2024"
 # MSRV = the pinned toolchain in rust-toolchain.toml: the only version CI proves.
 rust-version = "1.99"

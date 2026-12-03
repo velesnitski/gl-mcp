@@ -3,6 +3,21 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Raw contents of `files` at HEAD, fetched `FILE_CONCURRENCY` at a time, in order.
+async fn fetch_raw(client: &GitLabClient, enc: &str, files: &[String]) -> Vec<Result<String>> {
+    stream::iter(files.iter().cloned())
+        .map(|f| async move {
+            let path = format!(
+                "/projects/{enc}/repository/files/{}/raw",
+                urlencoding::encode(&f)
+            );
+            client.get_text(&path, &[("ref", "HEAD")]).await
+        })
+        .buffered(FILE_CONCURRENCY)
+        .collect()
+        .await
+}
+
 pub(super) async fn scan_repo(
     client: &GitLabClient,
     path: &str,
@@ -52,19 +67,10 @@ pub(super) async fn scan_repo(
         scan.infra_capped = true;
         infra_files.truncate(MAX_INFRA_FILES_PER_REPO);
     }
-    for (file, kind) in &infra_files {
-        let Ok(text) = client
-            .get_text(
-                &format!(
-                    "/projects/{enc}/repository/files/{}/raw",
-                    urlencoding::encode(file)
-                ),
-                &[("ref", "HEAD")],
-            )
-            .await
-        else {
-            continue;
-        };
+    let infra_paths: Vec<String> = infra_files.iter().map(|(p, _)| p.clone()).collect();
+    let infra_texts = fetch_raw(client, &enc, &infra_paths).await;
+    for ((file, kind), text) in infra_files.iter().zip(infra_texts) {
+        let Ok(text) = text else { continue };
         scan.infra_files += 1;
         if super::super::ci_exposure::is_ci_file(file) {
             scan.ci_files += 1;
@@ -100,21 +106,15 @@ pub(super) async fn scan_repo(
     // CI files the infrastructure pass did not read (included files under ci/ or
     // .gitlab/, or a root file beyond its cap): read for secrets only.
     let read: BTreeSet<&str> = infra_files.iter().map(|(p, _)| p.as_str()).collect();
-    for file in blobs
+    let ci_only: Vec<String> = blobs
         .iter()
         .filter(|b| super::super::ci_exposure::is_ci_file(b) && !read.contains(b.as_str()))
         .take(MAX_CI_FILES_PER_REPO.saturating_sub(scan.ci_files))
-    {
-        if let Ok(text) = client
-            .get_text(
-                &format!(
-                    "/projects/{enc}/repository/files/{}/raw",
-                    urlencoding::encode(file)
-                ),
-                &[("ref", "HEAD")],
-            )
-            .await
-        {
+        .cloned()
+        .collect();
+    let ci_texts = fetch_raw(client, &enc, &ci_only).await;
+    for (file, text) in ci_only.iter().zip(ci_texts) {
+        if let Ok(text) = text {
             scan.ci_files += 1;
             scan.ci_exposure.extend(
                 super::super::ci_exposure::find_secrets(file, &text)
@@ -128,20 +128,21 @@ pub(super) async fn scan_repo(
         scan.capped = true;
         found.truncate(MAX_LOCKFILES_PER_REPO);
     }
+    let lock_paths: Vec<String> = found
+        .iter()
+        .filter(|(_, k)| *k != LockKind::PodfileLock)
+        .map(|(f, _)| f.clone())
+        .collect();
+    let mut lock_texts = fetch_raw(client, &enc, &lock_paths).await.into_iter();
     for (file, kind) in found {
         if kind == LockKind::PodfileLock {
             scan.unsupported.push(file);
             continue;
         }
-        let text = client
-            .get_text(
-                &format!(
-                    "/projects/{enc}/repository/files/{}/raw",
-                    urlencoding::encode(&file)
-                ),
-                &[("ref", "HEAD")],
-            )
-            .await?;
+        // Same order as `lock_paths`; a failed download fails the scan, as before.
+        let text = lock_texts
+            .next()
+            .unwrap_or_else(|| Err(Error::other("lockfile download missing")))?;
         let parsed = parse_lockfile(kind, &text, internal_host);
         // npm roles by reachability; yarn and package-lock v1 keep their roots in the
         // package.json beside them.
@@ -308,13 +309,34 @@ pub(crate) async fn collect_audit(
     } = resolve_targets(client, project_id, group_path, max_projects).await?;
 
     let internal_host = client.host();
+    let started = std::time::Instant::now();
     let mut fan = FanOut::default();
     let mut scans: Vec<RepoScan> = Vec::new();
-    for chunk in targets.chunks(6) {
-        let results = join_all(chunk.iter().map(|p| scan_repo(client, p, &internal_host))).await;
-        scans.extend(results.into_iter().filter_map(|r| fan.take(r)));
-    }
+    let internal_host = internal_host.as_str();
+    // Unordered so one slow repository never holds back the rest (with ordered
+    // `buffered`, finished scans keep their slots behind it); the index restores
+    // target order, so the report is identical to a one-at-a-time scan.
+    let mut results: Vec<(usize, Result<RepoScan>)> =
+        stream::iter(targets.iter().cloned().enumerate())
+            .map(|(i, p)| async move {
+                let t = std::time::Instant::now();
+                let r = scan_repo(client, &p, internal_host).await;
+                tracing::debug!("repo {p} scanned in {:.1?}", t.elapsed());
+                (i, r)
+            })
+            .buffer_unordered(REPO_CONCURRENCY)
+            .collect()
+            .await;
+    results.sort_by_key(|(i, _)| *i);
+    let results = results.into_iter().map(|(_, r)| r);
+    scans.extend(results.into_iter().filter_map(|r| fan.take(r)));
     let warning = fan.finish("repository scans")?.unwrap_or_default();
+    tracing::info!(
+        "phase: {} repos scanned in {:.1?}",
+        scans.len(),
+        started.elapsed()
+    );
+    let started = std::time::Instant::now();
 
     // Each distinct dependency is queried once, however many repos pin it.
     let unique: Vec<Dep> = scans
@@ -329,6 +351,12 @@ pub(crate) async fn collect_audit(
     } else {
         osv.query_batch(&unique).await?
     };
+    tracing::info!(
+        "phase: {} packages matched against OSV in {:.1?}",
+        unique.len(),
+        started.elapsed()
+    );
+    let started = std::time::Instant::now();
 
     let ids: Vec<&String> = ids_per_dep
         .iter()
@@ -338,15 +366,26 @@ pub(crate) async fn collect_audit(
         .collect();
     let mut records: BTreeMap<String, Value> = BTreeMap::new();
     let mut lookup = FanOut::default();
-    for chunk in ids.chunks(8) {
-        let fetched = join_all(chunk.iter().map(|id| osv.vuln(id))).await;
-        for (id, r) in chunk.iter().zip(fetched) {
-            if let Some(v) = lookup.take(r) {
-                records.insert((*id).clone(), v);
-            }
+    let osv_ref = &osv;
+    let owned_ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    let mut fetched: Vec<(usize, Result<Value>)> = stream::iter(owned_ids.into_iter().enumerate())
+        .map(|(i, id)| async move { (i, osv_ref.vuln(&id).await) })
+        .buffer_unordered(ADVISORY_CONCURRENCY)
+        .collect()
+        .await;
+    fetched.sort_by_key(|(i, _)| *i);
+    let fetched = fetched.into_iter().map(|(_, r)| r);
+    for (id, r) in ids.iter().zip(fetched) {
+        if let Some(v) = lookup.take(r) {
+            records.insert((*id).clone(), v);
         }
     }
     let lookup_warning = lookup.finish("advisory lookups")?.unwrap_or_default();
+    tracing::info!(
+        "phase: {} advisories fetched in {:.1?}",
+        records.len(),
+        started.elapsed()
+    );
 
     let mut findings: Vec<PackageFinding> = Vec::new();
     for (dep, ids) in unique.iter().zip(&ids_per_dep) {
