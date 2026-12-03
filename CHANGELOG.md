@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-03
+
+### Added
+
+- Weekly emails mark dormant repositories (no activity for over a year) with
+  "dormant · last change YYYY-MM" wherever a repository is named, and say how
+  much of the open critical/high total they hold. They stay in every count:
+  archive the retired ones, upgrade the ones still deployed (ADR 086).
+
 ## [2.14.1] - 2026-11-30
 
 ### Security

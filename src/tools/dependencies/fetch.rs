@@ -189,14 +189,24 @@ pub(super) async fn scan_repo(
     Ok(scan)
 }
 
-/// The projects to audit: (paths, total in scope, scope label, short name). Shared by
-/// the dependency and CI security audits so both accept the same group syntax.
+/// The projects to audit. Shared by the dependency and CI security audits so both
+/// accept the same group syntax.
+pub(crate) struct Targets {
+    pub paths: Vec<String>,
+    /// Projects in scope before `max_projects`.
+    pub total: usize,
+    pub label: String,
+    pub name: String,
+    /// Path → date of the project's last activity (YYYY-MM-DD), where GitLab gave one.
+    pub last_activity: BTreeMap<String, String>,
+}
+
 pub(crate) async fn resolve_targets(
     client: &GitLabClient,
     project_id: &str,
     group_path: &str,
     max_projects: usize,
-) -> Result<(Vec<String>, usize, String, String)> {
+) -> Result<Targets> {
     Ok(if !group_path.is_empty() {
         // Several groups may be given, comma-separated: one instance, one report.
         // `*` is every top-level group the token can see; `-name` excludes one.
@@ -249,20 +259,33 @@ pub(crate) async fn resolve_targets(
         let mut seen = BTreeSet::new();
         projects.retain(|p| seen.insert(p["id"].as_u64()));
         let total = projects.len();
-        let targets: Vec<String> = projects
-            .iter()
-            .take(max_projects)
-            .filter_map(|p| p["path_with_namespace"].as_str().map(str::to_string))
-            .collect();
+        let mut paths = Vec::new();
+        let mut last_activity = BTreeMap::new();
+        for p in projects.iter().take(max_projects) {
+            let Some(path) = p["path_with_namespace"].as_str() else {
+                continue;
+            };
+            if let Some(at) = p["last_activity_at"].as_str().and_then(|a| a.get(..10)) {
+                last_activity.insert(path.to_string(), at.to_string());
+            }
+            paths.push(path.to_string());
+        }
         let (label, name) = spec.label(&groups, &client.host());
-        (targets, total, label, name)
+        Targets {
+            paths,
+            total,
+            label,
+            name,
+            last_activity,
+        }
     } else if !project_id.is_empty() {
-        (
-            vec![project_id.to_string()],
-            1,
-            format!("project `{project_id}`"),
-            project_id.to_string(),
-        )
+        Targets {
+            paths: vec![project_id.to_string()],
+            total: 1,
+            label: format!("project `{project_id}`"),
+            name: project_id.to_string(),
+            last_activity: BTreeMap::new(),
+        }
     } else {
         return Err(Error::user_input(
             "pass project_id (one repo) or group_path (a whole group).",
@@ -276,8 +299,13 @@ pub(crate) async fn collect_audit(
     group_path: &str,
     max_projects: usize,
 ) -> Result<Audit> {
-    let (targets, total_repos, scope, name) =
-        resolve_targets(client, project_id, group_path, max_projects).await?;
+    let Targets {
+        paths: targets,
+        total: total_repos,
+        label: scope,
+        name,
+        last_activity,
+    } = resolve_targets(client, project_id, group_path, max_projects).await?;
 
     let internal_host = client.host();
     let mut fan = FanOut::default();
@@ -362,6 +390,7 @@ pub(crate) async fn collect_audit(
     }
     let (infra, infra_warning, platform) = collect_infra(client, &scans).await?;
     Ok(Audit {
+        last_activity,
         scope,
         name,
         total_repos,

@@ -440,6 +440,7 @@ fn meta(today: &'static str) -> ReportMeta<'static> {
         ci_variables: Vec::new(),
         variables_unreadable: Vec::new(),
         internal_images: 1,
+        dormant: BTreeMap::new(),
         warnings: "",
     }
 }
@@ -750,4 +751,55 @@ fn snapshot_round_trips_through_json() {
     );
     let back: Snapshot = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
     assert_eq!(back, s);
+}
+
+#[test]
+fn dormant_repos_are_marked_not_dropped() {
+    let last: BTreeMap<String, String> = [
+        ("acme/old".to_string(), "2024-01-10".to_string()),
+        ("acme/edge".to_string(), "2025-01-01".to_string()),
+        ("acme/live".to_string(), "2025-11-30".to_string()),
+        ("acme/bad".to_string(), "not-a-date".to_string()),
+    ]
+    .into();
+    let dormant = dormant_repos(&last, "2026-01-02");
+    assert_eq!(dormant.get("acme/old").map(String::as_str), Some("2024-01"));
+    assert!(dormant.contains_key("acme/edge"), "366 days: over a year");
+    assert!(!dormant.contains_key("acme/live"));
+    assert!(
+        !dormant.contains_key("acme/bad"),
+        "unparseable date: never guessed dormant"
+    );
+    assert!(dormant_repos(&last, "garbage").is_empty());
+
+    let mut m = meta("2026-01-02");
+    m.dormant = dormant;
+    assert!(repo_cell(&m, "acme/old").contains("dormant · last change 2024-01"));
+    assert_eq!(
+        repo_cell(&m, "acme/live"),
+        "live",
+        "group prefix shortened, no mark"
+    );
+
+    let d = diff(
+        None,
+        vec![item(
+            "acme/old",
+            "lodash",
+            "4.17.0",
+            "CRITICAL",
+            true,
+            "2026-01-02",
+        )],
+        "group `acme`",
+        &scanned(&["acme/old"]),
+    );
+    let html = render_email(&m, &d, false);
+    assert!(html.contains(
+        "1 of the 1 open runtime critical/high are in 1 repos with no activity for over a year"
+    ));
+    assert!(
+        html.contains("dormant · last change 2024-01"),
+        "marked in the ranking too"
+    );
 }

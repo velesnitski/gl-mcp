@@ -447,8 +447,12 @@ pub async fn audit_ci_security(
 ) -> Result<String> {
     // Same selection as the dependency audit: one group, several (`a,b`), or `*`
     // for every top-level group with `-name` exclusions.
-    let (targets, total_repos, scope_label, _) =
-        super::dependencies::resolve_targets(client, project_id, group_path, max_projects).await?;
+    let super::dependencies::Targets {
+        paths: targets,
+        total: total_repos,
+        label: scope_label,
+        ..
+    } = super::dependencies::resolve_targets(client, project_id, group_path, max_projects).await?;
 
     let mut all: Vec<Finding> = Vec::new();
     let mut unreadable_vars: Vec<&str> = Vec::new();

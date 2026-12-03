@@ -169,7 +169,31 @@ pub(crate) struct ReportMeta<'a> {
     /// variables could not be read (ADR 080).
     pub ci_variables: Vec<VarGroup>,
     pub variables_unreadable: Vec<String>,
+    /// Repositories with no activity for over a year → month of their last change.
+    /// Still reported (they may be deployed); marked so readers can archive them.
+    pub dormant: BTreeMap<String, String>,
     pub warnings: &'a str,
+}
+
+/// No activity for longer than this marks a repository dormant in the emails.
+pub(crate) const DORMANT_DAYS: i64 = 365;
+
+/// Repositories whose last activity is more than `DORMANT_DAYS` before `today`,
+/// with the month of that activity ("2022-01"). Unparseable dates are skipped.
+pub(crate) fn dormant_repos(
+    last_activity: &BTreeMap<String, String>,
+    today: &str,
+) -> BTreeMap<String, String> {
+    let Ok(today) = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d") else {
+        return BTreeMap::new();
+    };
+    last_activity
+        .iter()
+        .filter_map(|(repo, at)| {
+            let d = chrono::NaiveDate::parse_from_str(at, "%Y-%m-%d").ok()?;
+            ((today - d).num_days() > DORMANT_DAYS).then(|| (repo.clone(), at[..7].to_string()))
+        })
+        .collect()
 }
 
 impl<'a> ReportMeta<'a> {
@@ -209,6 +233,7 @@ impl<'a> ReportMeta<'a> {
                     .flat_map(|s| s.ci_exposure.iter().map(move |h| (s.path.as_str(), h))),
             ),
             internal_images: audit.scans.iter().map(|s| s.internal_images).sum(),
+            dormant: dormant_repos(&audit.last_activity, today),
             warnings: &audit.warnings,
         }
     }

@@ -80,6 +80,7 @@ pub(crate) fn render_email(meta: &ReportMeta, d: &Diff, full: bool) -> String {
         "with runtime critical/high",
     ));
     h.push_str("</tr></table>\n");
+    h.push_str(&dormant_note(meta, &d.open, urgent_open));
 
     // What changed
     if !d.baseline {
@@ -111,7 +112,7 @@ pub(crate) fn render_email(meta: &ReportMeta, d: &Diff, full: bool) -> String {
                     r#"<tr><td style="{TD}">{}</td><td style="{TD}">{}</td><td style="{TD}">{}</td><td style="{TD}">{why}</td><td style="{TD}">{}</td></tr>"#,
                     badge(&i.severity),
                     package_cell(i),
-                    esc(&short_repo(&i.repo, g)),
+                    repo_cell(meta, &i.repo),
                     esc(&i.fix)
                 ));
             }
@@ -141,7 +142,7 @@ pub(crate) fn render_email(meta: &ReportMeta, d: &Diff, full: bool) -> String {
             for (repo, list) in by_repo {
                 h.push_str(&format!(
                     "<li><b>{}</b>: {}</li>",
-                    esc(&short_repo(repo, g)),
+                    repo_cell(meta, repo),
                     list.join(", ")
                 ));
             }
@@ -184,7 +185,7 @@ pub(crate) fn render_email(meta: &ReportMeta, d: &Diff, full: bool) -> String {
         };
         h.push_str(&format!(
             r#"<div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin:8px 0"><div style="font-size:15px;font-weight:600">{}{tag} <span style="{MUTED};font-weight:400">· {crit} critical · {high} high · {} vulnerable packages</span></div><table style="width:100%;border-collapse:collapse;margin-top:6px">"#,
-            esc(&short_repo(r.repo, g)),
+            repo_cell(meta, r.repo),
             r.items.len()
         ));
         for i in r.items.iter().take(5) {
@@ -264,7 +265,7 @@ pub(crate) fn render_email(meta: &ReportMeta, d: &Diff, full: bool) -> String {
             h.push_str(&format!(
             r#"<tr><td style="{TD}">{}</td><td style="{TD}">{}</td><td style="{TD}">{}</td><td style="{TD}">{}</td><td style="{TD}">{}</td></tr>"#,
             badge(&i.severity),
-            esc(&short_repo(&i.repo, g)),
+            repo_cell(meta, &i.repo),
             package_cell(i),
             esc(&advisories_text(&i.advisories, 4)),
             esc(&i.fix)
@@ -348,7 +349,7 @@ pub(crate) fn render_ci_email(meta: &ReportMeta, d: &Diff) -> String {
             h.push_str(&format!(
                 "<li>{} <b>{}</b>: {} ({})</li>",
                 badge(&i.severity),
-                esc(&short_repo(&i.repo, g)),
+                repo_cell(meta, &i.repo),
                 esc(&i.package),
                 esc(&i.version)
             ));
@@ -362,7 +363,7 @@ pub(crate) fn render_ci_email(meta: &ReportMeta, d: &Diff) -> String {
         for (i, _) in &d.fixed {
             h.push_str(&format!(
                 "<li><b>{}</b>: {} ({})</li>",
-                esc(&short_repo(&i.repo, g)),
+                repo_cell(meta, &i.repo),
                 esc(&i.package),
                 esc(&i.version)
             ));
@@ -390,4 +391,34 @@ pub(crate) fn render_ci_email(meta: &ReportMeta, d: &Diff) -> String {
         env!("CARGO_PKG_VERSION")
     ));
     h
+}
+
+/// A repository name for the emails, marked when the repository is dormant
+/// (no activity for over a year): still reported, flagged for archiving.
+pub(crate) fn repo_cell(meta: &ReportMeta, repo: &str) -> String {
+    let name = esc(&short_repo(repo, meta.group));
+    match meta.dormant.get(repo) {
+        Some(month) => format!(
+            r#"{name} <span style="font-size:11px;color:#92400e;background-color:#fef3c7;border-radius:4px;padding:0 4px;white-space:nowrap">dormant · last change {}</span>"#,
+            esc(month)
+        ),
+        None => name,
+    }
+}
+
+/// One line on how much of the open urgent total sits in dormant repositories.
+fn dormant_note(meta: &ReportMeta, open: &[Item], urgent_open: usize) -> String {
+    let urgent: Vec<&Item> = open
+        .iter()
+        .filter(|i| is_urgent(i) && meta.dormant.contains_key(&i.repo))
+        .collect();
+    if urgent.is_empty() {
+        return String::new();
+    }
+    let repos: BTreeSet<&str> = urgent.iter().map(|i| i.repo.as_str()).collect();
+    format!(
+        r#"<div style="margin-top:10px;padding:8px 10px;background-color:#fef3c7;border-radius:6px;font-size:13px">{} of the {urgent_open} open runtime critical/high are in {} repos with no activity for over a year (marked <b>dormant</b>). Archive the ones that are retired and they leave this report; any still deployed need the upgrade like the rest.</div>"#,
+        urgent.len(),
+        repos.len()
+    )
 }

@@ -355,6 +355,8 @@ pub(crate) struct Audit {
     /// The platform answered this run — instance version, runner list — so its
     /// previous findings can be judged fixed even when nothing is reported now.
     pub platform: PlatformChecked,
+    /// Path → last activity date (YYYY-MM-DD), to mark dormant repositories.
+    pub last_activity: BTreeMap<String, String>,
     /// Partial-failure notes (some repos or advisories could not be fetched).
     pub warnings: String,
 }
