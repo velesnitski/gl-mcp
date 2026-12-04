@@ -23,6 +23,21 @@ const MAX_RETRIES: u32 = 3;
 /// Default TTL for cached responses (seconds).
 const DEFAULT_CACHE_TTL: u64 = 60;
 
+/// HTTP client builder shared by every outbound client (GitLab, OSV, endoflife.date).
+///
+/// TLS is rustls with the aws-lc-rs provider, which offers the hybrid
+/// X25519MLKEM768 key exchange first and falls back to classical groups for
+/// servers without it. Trust roots come from the operating system store, so
+/// private CAs keep working.
+pub(crate) fn http_builder() -> reqwest::ClientBuilder {
+    static PROVIDER: std::sync::Once = std::sync::Once::new();
+    PROVIDER.call_once(|| {
+        // Err only if another provider was installed first; keep that one.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+    Client::builder()
+}
+
 /// GitLab API client for a single instance.
 #[derive(Clone)]
 pub struct GitLabClient {
@@ -41,7 +56,7 @@ impl GitLabClient {
             ))
         })?;
 
-        let http = Client::builder()
+        let http = http_builder()
             .default_headers({
                 let mut h = reqwest::header::HeaderMap::new();
                 h.insert("PRIVATE-TOKEN", token_header);
@@ -270,5 +285,23 @@ impl GitLabClient {
             page += 1;
         }
         Ok(all)
+    }
+}
+
+#[cfg(test)]
+mod tls_tests {
+    #[test]
+    fn outbound_tls_offers_hybrid_post_quantum_key_exchange_first() {
+        drop(super::http_builder());
+        let provider = rustls::crypto::CryptoProvider::get_default().expect("provider installed");
+        let first = provider.kx_groups.first().map(|g| g.name());
+        assert_eq!(first, Some(rustls::NamedGroup::X25519MLKEM768));
+        assert!(
+            provider
+                .kx_groups
+                .iter()
+                .any(|g| g.name() == rustls::NamedGroup::X25519),
+            "classical fallback for servers without ML-KEM"
+        );
     }
 }

@@ -579,7 +579,7 @@ impl EndOfLife {
     pub(crate) fn from_env() -> crate::error::Result<Self> {
         let base = std::env::var("ENDOFLIFE_API_URL")
             .unwrap_or_else(|_| "https://endoflife.date/api".to_string());
-        let http = reqwest::Client::builder()
+        let http = crate::client::http_builder()
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .map_err(|e| crate::error::Error::config(format!("endoflife.date client: {e}")))?;

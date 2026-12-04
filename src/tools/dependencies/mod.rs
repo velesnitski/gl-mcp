@@ -180,7 +180,7 @@ impl Osv {
     pub(crate) fn from_env() -> Result<Self> {
         let base =
             std::env::var("OSV_API_URL").unwrap_or_else(|_| "https://api.osv.dev".to_string());
-        let http = reqwest::Client::builder()
+        let http = crate::client::http_builder()
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| Error::config(format!("OSV client: {e}")))?;

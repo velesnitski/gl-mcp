@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-04
+
+### Changed
+
+- Outbound TLS (GitLab, OSV, endoflife.date) now uses rustls with the aws-lc-rs
+  provider: hybrid post-quantum key exchange (X25519MLKEM768) where the server
+  supports it, classical fallback otherwise, OS trust roots kept. native-tls and
+  OpenSSL are no longer dependencies (ADR 088).
+
 ## [2.15.1] - 2026-12-03
 
 ### Changed
