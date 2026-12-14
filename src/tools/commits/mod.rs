@@ -84,10 +84,12 @@ const BLAME_DEFAULT_WINDOW: u32 = 100;
 #[cfg(test)]
 mod file_window_tests;
 
+mod events;
 mod fetch;
 mod fetch2;
 mod logic;
 mod render;
+pub use self::events::*;
 pub use self::fetch::*;
 pub use self::fetch2::*;
 pub use self::logic::*;

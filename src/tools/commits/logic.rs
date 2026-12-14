@@ -188,3 +188,109 @@ pub(crate) fn blame_range(start: Option<u32>, end: Option<u32>) -> Result<Option
         (Some(s), Some(e)) => Ok(Some((s, e))),
     }
 }
+
+/// A push larger than this is treated as a branch sync, not authored work.
+const BULK_PUSH: u64 = 20;
+
+/// Head-commit titles GitLab and git write for merge commits.
+const MERGE_TITLES: &[&str] = &[
+    "Merge branch ",
+    "Merge remote-tracking branch ",
+    "Merge pull request ",
+    "Merge tag ",
+    "Merge commit ",
+];
+
+/// What one push event contributes to activity counts.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PushCount {
+    /// Commits credited as the pusher's own work.
+    pub commits: u64,
+    /// The push was a merge (merge head commit) or a bulk branch sync.
+    pub merge: bool,
+}
+
+/// Classify a user event: `None` unless it is a push. A merge push credits no
+/// commits: its count includes commits other people wrote (a lead merging a
+/// feature branch, a developer merging the default branch into theirs).
+pub(crate) fn classify_push(event: &Value) -> Option<PushCount> {
+    let action = event["action_name"].as_str().unwrap_or("");
+    if action != "pushed to" && action != "pushed new" {
+        return None;
+    }
+    let data = &event["push_data"];
+    let raw = data["commit_count"].as_u64().unwrap_or(1);
+    let title = data["commit_title"].as_str().unwrap_or("");
+    let merge = raw > BULK_PUSH || MERGE_TITLES.iter().any(|p| title.starts_with(p));
+    Some(PushCount {
+        commits: if merge { 0 } else { raw },
+        merge,
+    })
+}
+
+#[cfg(test)]
+mod push_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn push(count: u64, title: &str) -> Value {
+        json!({"action_name": "pushed to",
+               "push_data": {"commit_count": count, "commit_title": title}})
+    }
+
+    #[test]
+    fn plain_push_credits_its_commits() {
+        assert_eq!(
+            classify_push(&push(3, "fix: retry on timeout")),
+            Some(PushCount {
+                commits: 3,
+                merge: false
+            })
+        );
+    }
+
+    #[test]
+    fn merge_head_credits_nothing_whatever_the_size() {
+        for title in [
+            "Merge branch 'feature/x' into 'main'",
+            "Merge remote-tracking branch 'origin/main' into feature",
+        ] {
+            assert_eq!(
+                classify_push(&push(4, title)),
+                Some(PushCount {
+                    commits: 0,
+                    merge: true
+                }),
+                "{title}"
+            );
+        }
+    }
+
+    #[test]
+    fn bulk_push_is_a_sync_not_work() {
+        assert_eq!(
+            classify_push(&push(BULK_PUSH + 1, "chore: sync")),
+            Some(PushCount {
+                commits: 0,
+                merge: true
+            })
+        );
+    }
+
+    #[test]
+    fn non_push_events_are_ignored() {
+        let mr = json!({"action_name": "opened", "target_type": "MergeRequest"});
+        assert_eq!(classify_push(&mr), None);
+    }
+
+    #[test]
+    fn a_title_merely_mentioning_merge_is_work() {
+        assert_eq!(
+            classify_push(&push(1, "fix: merge conflicts in config loader")),
+            Some(PushCount {
+                commits: 1,
+                merge: false
+            })
+        );
+    }
+}

@@ -325,29 +325,6 @@ pub async fn get_file_content(
     Ok(parts.join("\n"))
 }
 
-/// Get user activity (events) for the last N hours.
-/// Fetch user events for a time window. Shared by get_user_activity and get_user_daily_report.
-pub async fn fetch_user_events(
-    client: &GitLabClient,
-    user_id: u64,
-    since_ts: i64,
-) -> Result<Vec<Value>> {
-    let all_events: Vec<Value> = client
-        .get_all_pages(&format!("/users/{user_id}/events"), &[("sort", "desc")], 10)
-        .await?;
-
-    Ok(all_events
-        .into_iter()
-        .filter(|e| {
-            e["created_at"]
-                .as_str()
-                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                .map(|dt| dt.timestamp() >= since_ts)
-                .unwrap_or(false)
-        })
-        .collect())
-}
-
 /// Resolve project IDs to names via concurrent batch lookup.
 pub async fn resolve_project_names(
     client: &GitLabClient,
@@ -400,7 +377,8 @@ pub async fn get_user_activity(
     let display_name = user["name"].as_str().unwrap_or(username);
 
     let since = chrono::Utc::now() - chrono::Duration::hours(hours as i64);
-    let events = fetch_user_events(client, user_id, since.timestamp()).await?;
+    let UserEvents { events, truncated } =
+        fetch_user_events_window(client, user_id, since.timestamp()).await?;
 
     if events.is_empty() {
         return Ok(format!(
@@ -440,20 +418,11 @@ pub async fn get_user_activity(
             .entry(pid)
             .or_insert_with(DayProjectStats::new);
 
-        if action == "pushed to" || action == "pushed new" {
-            let raw_count = event["push_data"]["commit_count"].as_u64().unwrap_or(1);
-            // Detect merge commits: >20 commits in a single push is almost certainly a branch merge
-            let is_merge = raw_count > 20;
-            let display_count = if is_merge { 1 } else { raw_count };
-            stats.pushes += 1;
-            stats.commits += display_count;
-            if is_merge {
-                stats.merges += 1;
-            }
-            total.pushes += 1;
-            total.commits += display_count;
-            if is_merge {
-                total.merges += 1;
+        if let Some(p) = classify_push(event) {
+            for st in [&mut *stats, &mut total] {
+                st.pushes += 1;
+                st.commits += p.commits;
+                st.merges += u64::from(p.merge);
             }
         } else if target_type == "MergeRequest" {
             match action {
@@ -553,10 +522,16 @@ pub async fn get_user_activity(
         lines.push(String::new());
     }
 
+    if truncated {
+        lines.extend(truncation_note(&[username]));
+    }
     Ok(lines.join("\n"))
 }
 
 /// Get team activity — multiple users in one call.
+/// Below this many active members, shares and ratios are mostly noise.
+const SMALL_TEAM: usize = 3;
+
 pub async fn get_team_activity(
     client: &GitLabClient,
     usernames: &[&str],
@@ -598,9 +573,9 @@ pub async fn get_team_activity(
                 };
                 let display_name = user["name"].as_str().unwrap_or(username).to_string();
 
-                let events = fetch_user_events(&client, user_id, since_ts).await?;
+                let window = fetch_user_events_window(&client, user_id, since_ts).await?;
 
-                Ok(Some((username.to_string(), display_name, events)))
+                Ok(Some((username.to_string(), display_name, window)))
             }
         })
         .collect();
@@ -615,8 +590,12 @@ pub async fn get_team_activity(
     let warning = fan.finish("user lookups")?;
 
     let mut user_summaries: Vec<(String, UserSummary)> = Vec::new();
+    let mut capped: Vec<String> = Vec::new();
     for result in found {
-        let (username, display_name, events) = result;
+        let (username, display_name, UserEvents { events, truncated }) = result;
+        if truncated {
+            capped.push(username.clone());
+        }
         let mut summary = UserSummary {
             display_name,
             events: events.len() as u64,
@@ -638,14 +617,10 @@ pub async fn get_team_activity(
                 all_project_ids.insert(pid);
             }
 
-            if action == "pushed to" || action == "pushed new" {
-                let raw = event["push_data"]["commit_count"].as_u64().unwrap_or(1);
-                let is_merge = raw > 20;
+            if let Some(p) = classify_push(event) {
                 summary.pushes += 1;
-                summary.commits += if is_merge { 1 } else { raw };
-                if is_merge {
-                    summary.merges += 1;
-                }
+                summary.commits += p.commits;
+                summary.merges += u64::from(p.merge);
             } else if target_type == "MergeRequest" {
                 match action {
                     "opened" => summary.mr_opened += 1,
@@ -732,6 +707,24 @@ pub async fn get_team_activity(
         lines.push(format!("**Inactive:** {}", inactive.join(", ")));
     }
 
+    lines.push(String::new());
+    lines.push(
+        "*Commits exclude merge pushes (merge head commit or bulk branch sync); \
+         they are counted per developer as merges.*"
+            .to_string(),
+    );
+    let active = user_summaries.len() - inactive.len();
+    if active < SMALL_TEAM {
+        lines.push(format!(
+            "*{active} active member(s): one heavy contributor skews any share or ratio; \
+             compare absolute numbers.*"
+        ));
+    }
+    let capped: Vec<&str> = capped.iter().map(String::as_str).collect();
+    if let Some(n) = truncation_note(&capped) {
+        lines.push(n);
+    }
+
     if let Some(w) = warning {
         lines.insert(0, w);
     }
@@ -778,17 +771,21 @@ pub async fn get_group_activity(
 
             let client = client.clone();
             Some(async move {
-                let events = fetch_user_events(&client, user_id, since_ts)
+                let window = fetch_user_events_window(&client, user_id, since_ts)
                     .await
                     .or_default_logged();
-                (username, name, events)
+                (username, name, window)
             })
         })
         .collect();
 
     let results = futures::future::join_all(member_futures).await;
 
-    for (username, name, events) in results {
+    let mut capped: Vec<String> = Vec::new();
+    for (username, name, UserEvents { events, truncated }) in results {
+        if truncated {
+            capped.push(username.clone());
+        }
         if events.is_empty() {
             lines.push(format!("- @{username} ({name}): no activity"));
             continue;
@@ -808,9 +805,8 @@ pub async fn get_group_activity(
             let target_type = event["target_type"].as_str().unwrap_or("");
             let project_id = event["project_id"].as_u64().unwrap_or(0);
 
-            if action == "pushed to" || action == "pushed new" {
-                let push_commits = event["push_data"]["commit_count"].as_u64().unwrap_or(0);
-                commits += push_commits;
+            if let Some(p) = classify_push(event) {
+                commits += p.commits;
                 if include_commit_messages
                     && let Some(title) = event["push_data"]["commit_title"].as_str()
                 {
@@ -867,6 +863,8 @@ pub async fn get_group_activity(
                 .count()
         ),
     );
+    let capped: Vec<&str> = capped.iter().map(String::as_str).collect();
+    lines.extend(truncation_note(&capped));
 
     Ok(lines.join("\n"))
 }

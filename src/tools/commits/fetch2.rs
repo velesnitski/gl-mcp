@@ -191,12 +191,7 @@ pub async fn compare_developers(
                         match (action, target_type) {
                             ("approved", "MergeRequest") => total_approvals += 1,
                             ("commented on", "MergeRequest") => total_comments += 1,
-                            ("pushed to", _) | ("pushed new", _) => {
-                                let raw = event["push_data"]["commit_count"].as_u64().unwrap_or(1);
-                                let count = if raw > 20 { 1 } else { raw };
-                                total_commits += count;
-                            }
-                            _ => {}
+                            _ => total_commits += classify_push(event).map_or(0, |p| p.commits),
                         }
                     }
                 }

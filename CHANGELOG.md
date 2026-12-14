@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-14
+
+### Fixed
+
+- Activity tools no longer cut a busy developer's history at a fixed event count:
+  events are filtered by date on the GitLab side, and output says when a window is
+  still capped (counts are then a lower bound).
+- Merge pushes (merge head commit or bulk branch sync) no longer count as
+  commits in user, team, group and developer-comparison activity; they are
+  counted as merges. One shared classifier replaces four separate rules.
+
+### Added
+
+- Team activity notes that commits exclude merges, and warns when fewer than
+  three members were active, since shares are then dominated by one person
+  (ADR 089).
+
 ## [2.16.0] - 2026-12-04
 
 ### Changed
