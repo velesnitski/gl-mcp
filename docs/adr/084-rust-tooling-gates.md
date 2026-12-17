@@ -44,3 +44,9 @@ Policy in `deny.toml`: permissive licences compatible with MIT only; duplicate
 versions warn (mostly transitive, outside our control); wildcard requirements,
 unknown registries and git sources are refused; the chrono unmaintained notice
 is ignored with a stated reason.
+
+## Addendum (2026-12-17)
+
+New RustSec advisories against the JSON parser failed `cargo deny check` on dev; the
+lockfile moves to the patched release. This is the gate working as designed: no
+release ships while an advisory is open.
