@@ -140,6 +140,30 @@ impl VulnSeverity {
         }
     }
 
+    /// The inverse of [`label`](Self::label).
+    pub(crate) fn from_label(label: &str) -> Option<Self> {
+        [
+            Self::Critical,
+            Self::High,
+            Self::Medium,
+            Self::Low,
+            Self::Unrated,
+        ]
+        .into_iter()
+        .find(|s| s.label() == label)
+    }
+
+    /// A threshold a caller names: critical, high, medium or low (any case).
+    pub(crate) fn parse_threshold(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "critical" => Some(Self::Critical),
+            "high" => Some(Self::High),
+            "medium" => Some(Self::Medium),
+            "low" => Some(Self::Low),
+            _ => None,
+        }
+    }
+
     fn from_score(score: f64) -> Self {
         match score {
             s if s >= 9.0 => Self::Critical,

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-17
+
+### Added
+
+- Headless `run` takes `--fail-on critical|high|medium|low` for
+  `audit_dependencies`: exit 3 when a vulnerable package is at or above that
+  severity, 0 when none is, the report printed either way. `--json` adds
+  `fail_on` and `at_or_above` (the count). Unknown severities, other tools and
+  `summary_only=true` are usage errors (exit 2); an unreadable report fails
+  closed (exit 1) (ADR 090).
+
 ## [2.17.0] - 2026-12-14
 
 ### Fixed

@@ -10,9 +10,10 @@
 //!                                       # as the generate_ai_adoption_report MCP
 //!                                       # tool — built for cron/CI consumers.
 //!   gl-mcp tools [--json]               # headless (ADR 076): list the tools
-//!   gl-mcp run <tool> [key=value ...] [--args JSON|-] [--json] [--timeout 5m]
+//!   gl-mcp run <tool> [key=value ...] [--args JSON|-] [--json] [--timeout 5m] [--fail-on SEV]
 //!                                       # headless: call one tool, print the result,
-//!                                       # exit 0 ok / 1 tool error / 2 usage error
+//!                                       # exit 0 ok / 1 tool error / 2 usage error /
+//!                                       # 3 audit_dependencies findings ≥ SEV (ADR 090)
 //!   gl-mcp --dependency-audit GROUP|'*' [--previous last.json] [--snapshot-out now.json] [--full-out full.html]
 //!          [--ci-out ci.html] [--ci-previous last_ci.json] [--ci-snapshot-out now_ci.json]
 //!          [--max-projects N] [--gl-instance NAME] > report.html

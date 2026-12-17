@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::config::Config;
 use crate::server::GlMcpServer;
+use crate::tools::dependencies::{VulnSeverity, vulnerable_at_or_above};
 
 /// Exit codes a scheduler can branch on.
 pub const EXIT_OK: i32 = 0;
@@ -24,9 +25,14 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_TOOL_ERROR: i32 = 1;
 /// Unknown tool, bad arguments, bad configuration.
 pub const EXIT_USAGE: i32 = 2;
+/// `--fail-on`: the audit ran and found vulnerable packages at or above the
+/// threshold (ADR 090). The report is printed as usual.
+pub const EXIT_FINDINGS: i32 = 3;
 
-const RUN_USAGE: &str =
-    "usage: gl-mcp run <tool> [key=value ...] [--args JSON|-] [--json] [--timeout 5m]";
+/// The only tool `--fail-on` applies to.
+const FAIL_ON_TOOL: &str = "audit_dependencies";
+
+const RUN_USAGE: &str = "usage: gl-mcp run <tool> [key=value ...] [--args JSON|-] [--json] [--timeout 5m] [--fail-on critical|high|medium|low]";
 
 /// Whether the command line asks for headless mode (`args` without argv[0]).
 pub fn is_headless(args: &[String]) -> bool {
@@ -61,7 +67,7 @@ pub async fn run(
         "tools" => tools_cmd(&client, &args[1..], stdout)
             .await
             .map(|()| EXIT_OK),
-        _ => run_cmd(&client, &args[1..], stdin, stdout).await,
+        _ => run_cmd(&client, &args[1..], stdin, stdout, stderr).await,
     };
     let _ = client.cancel().await;
     server.abort();
@@ -115,6 +121,25 @@ pub(crate) struct RunArgs {
     pub args_json: Option<String>,
     pub json: bool,
     pub timeout: Duration,
+    /// `--fail-on`: exit [`EXIT_FINDINGS`] when the audit finds packages at or above it.
+    pub fail_on: Option<VulnSeverity>,
+}
+
+/// `--fail-on` value: one of the four rated severities.
+fn parse_fail_on(raw: &str) -> Result<VulnSeverity, String> {
+    VulnSeverity::parse_threshold(raw)
+        .ok_or_else(|| format!("--fail-on {raw:?} is not one of critical, high, medium, low"))
+}
+
+/// The exit code for a finished `--fail-on` run: tool errors and unreadable reports
+/// fail closed as tool errors, findings at or above the threshold are
+/// [`EXIT_FINDINGS`], anything else succeeds.
+pub(crate) fn fail_on_exit(ok: bool, at_or_above: Option<usize>) -> i32 {
+    match (ok, at_or_above) {
+        (false, _) | (true, None) => EXIT_TOOL_ERROR,
+        (true, Some(0)) => EXIT_OK,
+        (true, Some(_)) => EXIT_FINDINGS,
+    }
 }
 
 pub(crate) fn parse_run(args: &[String]) -> Result<RunArgs, String> {
@@ -127,6 +152,7 @@ pub(crate) fn parse_run(args: &[String]) -> Result<RunArgs, String> {
         args_json: None,
         json: false,
         timeout: Duration::from_secs(300),
+        fail_on: None,
     };
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
@@ -145,6 +171,7 @@ pub(crate) fn parse_run(args: &[String]) -> Result<RunArgs, String> {
             "--json" => out.json = true,
             "--args" => out.args_json = Some(value("--args")?),
             "--timeout" => out.timeout = parse_duration(&value("--timeout")?)?,
+            "--fail-on" => out.fail_on = Some(parse_fail_on(&value("--fail-on")?)?),
             f if f.starts_with("--") => return Err(format!("unknown flag {f}; {RUN_USAGE}")),
             _ => match a.split_once('=') {
                 Some((k, v)) if !k.is_empty() => out.pairs.push((k.to_string(), v.to_string())),
@@ -287,8 +314,15 @@ async fn run_cmd(
     args: &[String],
     stdin: &mut dyn Read,
     out: &mut dyn Write,
+    err: &mut dyn Write,
 ) -> Result<i32, Usage> {
     let parsed = parse_run(args).map_err(Usage)?;
+    if parsed.fail_on.is_some() && parsed.tool != FAIL_ON_TOOL {
+        return Err(Usage(format!(
+            "--fail-on applies to {FAIL_ON_TOOL} only, not {}",
+            parsed.tool
+        )));
+    }
     let tools = list_tools(client).await?;
     let Some(tool) = tools.iter().find(|t| t.name == parsed.tool) else {
         return Err(Usage(format!(
@@ -298,6 +332,11 @@ async fn run_cmd(
     };
     let call_args =
         build_args(tool, parsed.args_json.as_deref(), &parsed.pairs, stdin).map_err(Usage)?;
+    if parsed.fail_on.is_some() && call_args.get("summary_only") == Some(&Value::Bool(true)) {
+        return Err(Usage(
+            "--fail-on needs the full report; drop summary_only=true".into(),
+        ));
+    }
     let call = client
         .call_tool(CallToolRequestParams::new(tool.name.clone()).with_arguments(call_args.clone()));
     let (ok, text) = match tokio::time::timeout(parsed.timeout, call).await {
@@ -317,19 +356,48 @@ async fn run_cmd(
             (r.is_error != Some(true), text)
         }
     };
+    // `--fail-on`: count vulnerable packages at or above the threshold from the
+    // report itself; a report that cannot be read fails closed.
+    let at_or_above = parsed
+        .fail_on
+        .filter(|_| ok)
+        .and_then(|sev| vulnerable_at_or_above(&text, sev));
     if parsed.json {
         // Stable field names a scheduler can rely on (same shape as slk-mcp's).
-        let record = serde_json::json!({
+        let mut record = serde_json::json!({
             "tool": parsed.tool,
             "args": Value::Object(call_args),
             "ok": ok,
             "text": text,
         });
+        if let Some(sev) = parsed.fail_on {
+            record["fail_on"] = Value::from(sev.label().to_ascii_lowercase());
+            record["at_or_above"] = at_or_above.map_or(Value::Null, Value::from);
+        }
         let _ = writeln!(out, "{record}");
     } else {
         let _ = writeln!(out, "{text}");
     }
-    Ok(if ok { EXIT_OK } else { EXIT_TOOL_ERROR })
+    let Some(sev) = parsed.fail_on else {
+        return Ok(if ok { EXIT_OK } else { EXIT_TOOL_ERROR });
+    };
+    let label = sev.label().to_ascii_lowercase();
+    match (ok, at_or_above) {
+        (true, None) => {
+            let _ = writeln!(
+                err,
+                "gl-mcp: --fail-on: no severity counts in the report; failing closed"
+            );
+        }
+        (true, Some(n)) if n > 0 => {
+            let _ = writeln!(
+                err,
+                "gl-mcp: --fail-on {label}: {n} vulnerable package(s) at or above {label}"
+            );
+        }
+        _ => {}
+    }
+    Ok(fail_on_exit(ok, at_or_above))
 }
 
 #[cfg(test)]
@@ -462,6 +530,57 @@ mod tests {
                 .unwrap_err()
                 .contains("JSON object")
         );
+    }
+
+    #[test]
+    fn fail_on_threshold_decision() {
+        let report = "# Dependency vulnerability audit — group `acme`\n\n**1 repo(s) scanned**\nVulnerable packages by worst advisory: HIGH 2 · MEDIUM 3 · UNRATED 4\n";
+        let count = |sev| vulnerable_at_or_above(report, sev);
+        let decide = |sev| fail_on_exit(true, count(sev));
+        // Above the worst finding: nothing at or above it.
+        assert_eq!(count(VulnSeverity::Critical), Some(0));
+        assert_eq!(decide(VulnSeverity::Critical), EXIT_OK);
+        // At the worst finding, and below it (lower thresholds include more).
+        assert_eq!(count(VulnSeverity::High), Some(2));
+        assert_eq!(decide(VulnSeverity::High), EXIT_FINDINGS);
+        assert_eq!(count(VulnSeverity::Medium), Some(5));
+        // Unrated never counts, even at the lowest threshold.
+        assert_eq!(count(VulnSeverity::Low), Some(5));
+        // No findings at all: both clean sentences read as zero.
+        for clean in [
+            "warning: one repo unreadable\n\nNo known vulnerabilities in the pinned versions.\n",
+            "No auditable dependencies found — see coverage below; this is not a clean bill of health.",
+        ] {
+            assert_eq!(vulnerable_at_or_above(clean, VulnSeverity::Low), Some(0));
+            assert_eq!(fail_on_exit(true, Some(0)), EXIT_OK);
+        }
+        // Not a full report (summary line, garbled roll-up): fail closed.
+        let summary = "group `acme`: 3 repos, 40 packages, 2 vulnerable (1 runtime CRITICAL/HIGH). Top: x@1 (HIGH, 1 adv.)";
+        assert_eq!(vulnerable_at_or_above(summary, VulnSeverity::Low), None);
+        assert_eq!(
+            vulnerable_at_or_above(
+                "Vulnerable packages by worst advisory: SEVERE 1",
+                VulnSeverity::Low
+            ),
+            None
+        );
+        assert_eq!(fail_on_exit(true, None), EXIT_TOOL_ERROR);
+        // A tool error stays a tool error whatever the count.
+        assert_eq!(fail_on_exit(false, Some(0)), EXIT_TOOL_ERROR);
+        // The flag: four severities, any case; anything else is a usage error.
+        let r = parse_run(&s(&["audit_dependencies", "--fail-on", "HIGH"])).unwrap();
+        assert_eq!(r.fail_on, Some(VulnSeverity::High));
+        let r = parse_run(&s(&["audit_dependencies", "--fail-on=low"])).unwrap();
+        assert_eq!(r.fail_on, Some(VulnSeverity::Low));
+        for bad in ["severe", "all", "unrated", ""] {
+            assert!(
+                parse_run(&s(&["audit_dependencies", "--fail-on", bad]))
+                    .unwrap_err()
+                    .contains("not one of critical, high, medium, low"),
+                "{bad}"
+            );
+        }
+        assert!(parse_run(&s(&["audit_dependencies", "--fail-on"])).is_err());
     }
 
     #[test]

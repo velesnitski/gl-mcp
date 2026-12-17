@@ -84,7 +84,8 @@ functions live in `fetch.rs` (API calls), `logic.rs` (pure) and `render.rs`
 
 `gl-mcp tools [--json]` and `gl-mcp run <tool> [key=value ...] [--args JSON|-] [--json] [--timeout 5m]`
 call the real server through an in-process MCP client (ADR 076): no per-tool wiring,
-same gating. Exit 0 ok / 1 tool error / 2 usage error. Tests: `tests/headless.rs`.
+same gating. Exit 0 ok / 1 tool error / 2 usage error / 3 `--fail-on` findings
+(`audit_dependencies` only, ADR 090). Tests: `tests/headless.rs`.
 
 ## Adding a New Tool
 

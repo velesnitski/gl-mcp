@@ -3,6 +3,36 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Start of the report line that rolls vulnerable packages up by worst advisory.
+/// Headless `--fail-on` reads the counts back from it (ADR 090), so the wording is
+/// shared, not repeated.
+pub(crate) const SEVERITY_ROLLUP: &str = "Vulnerable packages by worst advisory: ";
+/// The report's two "no vulnerable package" sentences.
+pub(crate) const NO_VULNERABILITIES: &str = "No known vulnerabilities in the pinned versions.";
+pub(crate) const NOTHING_AUDITABLE: &str = "No auditable dependencies found";
+
+/// Vulnerable packages at or above `threshold` in a full audit report (not the
+/// `summary_only` line), read from the severity roll-up. Unrated packages never
+/// count. `None` when the text is not a full report: the caller must fail closed.
+pub(crate) fn vulnerable_at_or_above(report: &str, threshold: VulnSeverity) -> Option<usize> {
+    let lines = || report.lines().map(str::trim);
+    if let Some(rollup) = lines().find_map(|l| l.strip_prefix(SEVERITY_ROLLUP)) {
+        let mut n = 0;
+        for part in rollup.split(" · ") {
+            let (label, count) = part.trim().rsplit_once(' ')?;
+            let sev = VulnSeverity::from_label(label)?;
+            let count: usize = count.parse().ok()?;
+            if sev <= threshold {
+                n += count;
+            }
+        }
+        return Some(n);
+    }
+    lines()
+        .any(|l| l == NO_VULNERABILITIES || l.starts_with(NOTHING_AUDITABLE))
+        .then_some(0)
+}
+
 /// One line per scope, for sweeps: counts and the packages to fix first.
 pub(crate) fn render_dependency_summary(
     scope: &str,
@@ -76,7 +106,7 @@ pub(crate) fn render_dependency_audit(
     ];
     if !findings.is_empty() {
         out.push(format!(
-            "Vulnerable packages by worst advisory: {}",
+            "{SEVERITY_ROLLUP}{}",
             by_sev
                 .iter()
                 .map(|(s, n)| format!("{} {n}", s.label()))
@@ -91,9 +121,9 @@ pub(crate) fn render_dependency_audit(
         .collect();
     if findings.is_empty() {
         out.push(if unique_deps == 0 {
-            "No auditable dependencies found — see coverage below; this is not a clean bill of health.".to_string()
+            format!("{NOTHING_AUDITABLE} — see coverage below; this is not a clean bill of health.")
         } else {
-            "No known vulnerabilities in the pinned versions.".to_string()
+            NO_VULNERABILITIES.to_string()
         });
     } else {
         if let Some(min) = min_severity {

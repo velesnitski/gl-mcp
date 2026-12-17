@@ -552,6 +552,21 @@ fn min_severity_filters_rows_but_not_totals() {
     assert!(out.contains("**3 vulnerable**"), "totals count everything");
     assert!(out.contains("_Showing 2 of 3 vulnerable packages (HIGH and above)._"));
     assert!(!out.contains("semver@"));
+    // Headless --fail-on reads the roll-up, which min_severity never filters.
+    assert_eq!(
+        vulnerable_at_or_above(&out, VulnSeverity::Critical),
+        Some(1)
+    );
+    assert_eq!(vulnerable_at_or_above(&out, VulnSeverity::High), Some(2));
+    assert_eq!(vulnerable_at_or_above(&out, VulnSeverity::Low), Some(3));
+    assert_eq!(
+        vulnerable_at_or_above(
+            &render_dependency_summary("p", &scans, 3, &sample_findings()),
+            VulnSeverity::Low
+        ),
+        None,
+        "the summary line is not a full report"
+    );
     assert_eq!(
         parse_min_severity(Some(" High ")).unwrap(),
         Some(VulnSeverity::High)
@@ -602,6 +617,9 @@ fn nothing_auditable_is_never_reported_as_clean() {
         None,
     );
     assert!(clean.contains("No known vulnerabilities in the pinned versions."));
+    for report in [&out, &clean] {
+        assert_eq!(vulnerable_at_or_above(report, VulnSeverity::Low), Some(0));
+    }
 }
 
 #[test]

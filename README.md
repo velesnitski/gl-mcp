@@ -387,7 +387,19 @@ echo '{"project_id":"g/p","ref_name":"main"}' | gl-mcp run lint_ci_config --args
 - `--json` prints one object: `{"tool", "args", "ok", "text"}`. `--timeout` (default
   `5m`) bounds the call.
 - Exit codes: `0` success, `1` the tool reported an error, `2` usage or configuration
-  error. Logs go to stderr; stdout holds only the result.
+  error, `3` findings at or above `--fail-on` (below). Logs go to stderr; stdout holds
+  only the result.
+- `--fail-on critical|high|medium|low` (with `audit_dependencies` only) makes a
+  scheduled job fail on a finding: exit `3` when any vulnerable package's worst
+  advisory is at or above that severity, `0` when none is. The report is printed
+  either way; under `--json` the record adds `"fail_on"` and `"at_or_above"` (the
+  count). Unrated advisories never trip it; `min_severity` only filters the table,
+  not the count. `summary_only=true` is refused (it has no per-severity counts), and
+  a report the count cannot be read from fails closed with `1`.
+
+  ```bash
+  gl-mcp run audit_dependencies group_path=acme --fail-on high || exit $?
+  ```
 - The same gating as a session applies: with `GITLAB_READ_ONLY=1` write tools do not
   exist, and `DISABLED_TOOLS` / `GITLAB_TOOLSET` prune the list.
 
