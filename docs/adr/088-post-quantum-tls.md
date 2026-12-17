@@ -32,3 +32,12 @@ travel in that traffic.
 - Hybrid key exchange wherever the server supports it; certificates and
   signatures remain classical (no post-quantum certificates are deployed yet).
 - aws-lc-rs adds a C/assembly build step (prebuilt where available).
+
+## Addendum (2026-12-17): glibc floor of the Linux binary
+
+The TLS provider compiles C code, and C built against a recent glibc picks up
+symbols that only exist there (C23 `strtol`/`sscanf` redirects). The release built
+on the newest Ubuntu image therefore required glibc 2.38 and would not start on
+Debian 12 or Ubuntu 22.04, which consumers run in CI containers. The Linux binary
+is now built on Ubuntu 22.04, and the release fails if it requires anything newer
+than glibc 2.35.

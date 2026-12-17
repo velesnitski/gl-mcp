@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.1] - 2026-12-17
+
+### Fixed
+
+- The Linux release binary runs on glibc 2.35 again (Debian 12, Ubuntu 22.04).
+  Since 2.16.0 it required glibc 2.38; it is now built on the oldest supported
+  Ubuntu, and the release fails if the requirement creeps up. (ADR 088 addendum)
+
 ## [2.20.0] - 2026-12-17
 
 ### Fixed

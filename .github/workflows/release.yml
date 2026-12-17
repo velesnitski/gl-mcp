@@ -13,7 +13,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          # Oldest supported Ubuntu: the binary links the glibc it is built
+          # against, so building on the newest image locks out Debian 12 and
+          # Ubuntu 22.04 hosts (ADR 088 addendum).
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             artifact: gl-mcp-x86_64-linux
           - os: macos-latest
@@ -42,6 +45,12 @@ jobs:
       - name: Copy artifact (Windows)
         if: runner.os == 'Windows'
         run: copy target\${{ matrix.target }}\release\gl-mcp.exe ${{ matrix.artifact }}
+      - name: Portable glibc (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          max=$(objdump -T ${{ matrix.artifact }} | grep -oE 'GLIBC_2\.[0-9]+' | sort -t. -k2 -n -u | tail -1)
+          echo "requires $max"
+          test "${max#GLIBC_2.}" -le 35
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
