@@ -272,6 +272,11 @@ pub(crate) fn render_dependency_audit(
         .filter(|s| s.capped)
         .map(|s| s.path.as_str())
         .collect();
+    let partial: Vec<&str> = scans
+        .iter()
+        .filter(|s| s.tree_partial)
+        .map(|s| s.path.as_str())
+        .collect();
     let internal: usize = scans.iter().map(|s| s.internal_skipped).sum();
     let unversioned: usize = scans.iter().map(|s| s.unversioned).sum();
     let infra_files: usize = scans.iter().map(|s| s.infra_files).sum();
@@ -293,7 +298,7 @@ pub(crate) fn render_dependency_audit(
     }
     if !declared.is_empty() {
         notes.push(format!(
-            "- **Direct dependencies only** ({}): {} — a version catalog declares direct dependencies; transitive ones need a `gradle.lockfile`.",
+            "- **Direct dependencies only** ({}): {} — a version catalog or build script declares direct dependencies; transitive ones need a `gradle.lockfile`.",
             declared.len(),
             declared.join(", ")
         ));
@@ -302,6 +307,13 @@ pub(crate) fn render_dependency_audit(
         notes.push(format!(
             "- **Lockfiles capped at {MAX_LOCKFILES_PER_REPO}** in: {} — audit those projects individually.",
             capped.join(", ")
+        ));
+    }
+    if !partial.is_empty() {
+        notes.push(format!(
+            "- **Very large trees** ({}): {} — walked folder by folder; files deep inside the largest folders may not have been seen.",
+            partial.len(),
+            partial.join(", ")
         ));
     }
     if internal > 0 {

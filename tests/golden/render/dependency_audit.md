@@ -20,7 +20,7 @@ Vulnerable packages by worst advisory: CRITICAL 1 · HIGH 1 · MEDIUM 1
 ## Coverage
 - **No supported lockfile** (1): acme/docs — dependencies there are not pinned, so they cannot be audited.
 - **Not auditable against OSV** (1): acme/ios:Podfile.lock — no advisory feed for that ecosystem.
-- **Direct dependencies only** (1): acme/android:gradle/libs.versions.toml — a version catalog declares direct dependencies; transitive ones need a `gradle.lockfile`.
+- **Direct dependencies only** (1): acme/android:gradle/libs.versions.toml — a version catalog or build script declares direct dependencies; transitive ones need a `gradle.lockfile`.
 - 3 internal or non-registry dependencies (GitLab-hosted, git or path sources) were kept out of the query and not audited.
 - 2 dependencies are pinned to a branch, commit or range rather than a release, so they could not be matched.
 - 2 of 7 repos were not scanned: beyond `max_projects` (the most recently active come first) or unreadable — see any warning above.

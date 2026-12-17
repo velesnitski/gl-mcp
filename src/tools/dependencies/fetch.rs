@@ -18,15 +18,16 @@ async fn fetch_raw(client: &GitLabClient, enc: &str, files: &[String]) -> Vec<Re
         .await
 }
 
-pub(super) async fn scan_repo(
-    client: &GitLabClient,
-    path: &str,
-    internal_host: &str,
-) -> Result<RepoScan> {
-    let enc = urlencoding::encode(path);
-    let tree: Vec<Value> = match client
+/// The repository tree. One recursive walk when it fits [`TREE_PAGES`]; past that
+/// (a vendored install can be tens of thousands of files) the root, plus each
+/// top-level folder walked on its own budget, skipping dependency and media folders,
+/// so a large tree never hides a root lockfile (ADR 092). The flag is true when a
+/// folder walk still hit its budget, or folders were left out.
+async fn walk_tree(client: &GitLabClient, enc: &str) -> Result<(Vec<Value>, bool)> {
+    let path = format!("/projects/{enc}/repository/tree");
+    let first: Vec<Value> = match client
         .get_all_pages(
-            &format!("/projects/{enc}/repository/tree"),
+            &path,
             &[("recursive", "true"), ("per_page", "100")],
             TREE_PAGES,
         )
@@ -34,9 +35,72 @@ pub(super) async fn scan_repo(
     {
         Ok(t) => t,
         // An empty project has no tree: nothing to audit, not a failed scan.
-        Err(Error::GitLab { status, .. }) if status == reqwest::StatusCode::NOT_FOUND => Vec::new(),
+        Err(Error::GitLab { status, .. }) if status == reqwest::StatusCode::NOT_FOUND => {
+            return Ok((Vec::new(), false));
+        }
         Err(e) => return Err(e),
     };
+    if first.len() < TREE_PAGES * 100 {
+        return Ok((first, false));
+    }
+    let root: Vec<Value> = client
+        .get_all_pages(&path, &[("per_page", "100")], 5)
+        .await?;
+    let dirs: Vec<String> = root
+        .iter()
+        .filter(|e| e["type"].as_str() == Some("tree"))
+        .filter_map(|e| e["path"].as_str())
+        .filter(|d| !SKIP_TOP_DIRS.contains(d))
+        .map(str::to_string)
+        .collect();
+    let mut partial = dirs.len() > MAX_TOP_DIRS;
+    let path_ref = &path;
+    let subtrees: Vec<Result<Vec<Value>>> = stream::iter(dirs.into_iter().take(MAX_TOP_DIRS))
+        .map(|d| async move {
+            client
+                .get_all_pages(
+                    path_ref,
+                    &[
+                        ("recursive", "true"),
+                        ("path", d.as_str()),
+                        ("per_page", "100"),
+                    ],
+                    SUBTREE_PAGES,
+                )
+                .await
+        })
+        .buffered(FILE_CONCURRENCY)
+        .collect()
+        .await;
+    let mut seen: BTreeSet<String> = first
+        .iter()
+        .filter_map(|e| e["path"].as_str().map(str::to_string))
+        .collect();
+    let mut out = first;
+    for sub in subtrees {
+        let sub = sub?;
+        partial |= sub.len() >= SUBTREE_PAGES * 100;
+        out.extend(sub.into_iter().filter(|e| {
+            e["path"]
+                .as_str()
+                .is_some_and(|p| seen.insert(p.to_string()))
+        }));
+    }
+    out.extend(root.into_iter().filter(|e| {
+        e["path"]
+            .as_str()
+            .is_some_and(|p| seen.insert(p.to_string()))
+    }));
+    Ok((out, partial))
+}
+
+pub(super) async fn scan_repo(
+    client: &GitLabClient,
+    path: &str,
+    internal_host: &str,
+) -> Result<RepoScan> {
+    let enc = urlencoding::encode(path);
+    let (tree, tree_partial) = walk_tree(client, &enc).await?;
     let blobs: Vec<String> = tree
         .iter()
         .filter(|e| e["type"].as_str() == Some("blob"))
@@ -44,6 +108,7 @@ pub(super) async fn scan_repo(
         .collect();
     let mut scan = RepoScan {
         path: path.to_string(),
+        tree_partial,
         ..Default::default()
     };
     scan.variables = client
@@ -144,6 +209,10 @@ pub(super) async fn scan_repo(
             .next()
             .unwrap_or_else(|| Err(Error::other("lockfile download missing")))?;
         let parsed = parse_lockfile(kind, &text, internal_host);
+        // A build script that only references a catalog declares nothing itself.
+        if kind == LockKind::GradleBuild && parsed.deps.is_empty() && parsed.unversioned == 0 {
+            continue;
+        }
         // npm roles by reachability; yarn and package-lock v1 keep their roots in the
         // package.json beside them.
         let roles = if matches!(
@@ -173,7 +242,7 @@ pub(super) async fn scan_repo(
         } else {
             None
         };
-        if kind == LockKind::GradleCatalog {
+        if matches!(kind, LockKind::GradleCatalog | LockKind::GradleBuild) {
             scan.declared_only.push(file.clone());
         }
         scan.internal_skipped += parsed.internal_skipped;
@@ -309,6 +378,26 @@ pub(crate) async fn resolve_targets(
                 .as_str()
                 .cmp(&a["last_activity_at"].as_str())
         });
+        // `*` is everything: projects in personal namespaces belong to no group,
+        // so they are added from the project list (ADR 092).
+        if spec.all {
+            let mut personal: Vec<Value> = client
+                .get_all_pages(
+                    "/projects",
+                    &[("archived", "false"), ("order_by", "last_activity_at")],
+                    20,
+                )
+                .await?;
+            personal.retain(|p| {
+                p["namespace"]["kind"].as_str() == Some("user")
+                    && !spec.exclude.iter().any(|x| {
+                        p["namespace"]["full_path"]
+                            .as_str()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(x))
+                    })
+            });
+            projects.append(&mut personal);
+        }
         let mut seen = BTreeSet::new();
         projects.retain(|p| seen.insert(p["id"].as_u64()));
         let total = projects.len();

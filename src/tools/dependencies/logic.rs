@@ -6,10 +6,12 @@ use super::*;
 /// Which lockfile a path is, by file name. Vendored trees are ignored: their
 /// lockfiles describe someone else's project.
 pub(crate) fn lockfile_kind(path: &str) -> Option<LockKind> {
-    if path
-        .split('/')
-        .any(|seg| matches!(seg, "node_modules" | "vendor" | ".git" | "third_party"))
-    {
+    if path.split('/').any(|seg| {
+        matches!(
+            seg,
+            "node_modules" | "vendor" | ".git" | "third_party" | "fixtures" | "testdata"
+        )
+    }) {
         return None;
     }
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -24,6 +26,8 @@ pub(crate) fn lockfile_kind(path: &str) -> Option<LockKind> {
         "Package.resolved" => LockKind::SwiftResolved,
         "libs.versions.toml" => LockKind::GradleCatalog,
         "poetry.lock" => LockKind::PoetryLock,
+        "uv.lock" => LockKind::UvLock,
+        "build.gradle" | "build.gradle.kts" => LockKind::GradleBuild,
         "Pipfile.lock" => LockKind::PipfileLock,
         "Gemfile.lock" => LockKind::GemfileLock,
         "gradle.lockfile" => LockKind::GradleLockfile,
@@ -53,7 +57,7 @@ pub(super) fn is_internal_source(source: &str, internal_host: &str) -> bool {
 pub(crate) fn parse_lockfile(kind: LockKind, text: &str, internal_host: &str) -> Parsed {
     let mut p = Parsed::default();
     match kind {
-        LockKind::CargoLock | LockKind::PoetryLock => {
+        LockKind::CargoLock | LockKind::PoetryLock | LockKind::UvLock => {
             let eco = if kind == LockKind::CargoLock {
                 Ecosystem::CratesIo
             } else {
@@ -76,6 +80,19 @@ pub(crate) fn parse_lockfile(kind: LockKind, text: &str, internal_host: &str) ->
                         p.internal_skipped += 1;
                     }
                     continue;
+                }
+                // uv: only registry packages are public; the project itself and its
+                // workspace members are `virtual`/`editable`, git or path sources.
+                if kind == LockKind::UvLock {
+                    let registry = pkg
+                        .get("source")
+                        .and_then(|s| s.get("registry"))
+                        .and_then(|u| u.as_str())
+                        .unwrap_or("");
+                    if registry.is_empty() || is_internal_source(registry, internal_host) {
+                        p.internal_skipped += 1;
+                        continue;
+                    }
                 }
                 if kind == LockKind::PoetryLock {
                     let src_url = pkg
@@ -537,6 +554,7 @@ pub(crate) fn parse_lockfile(kind: LockKind, text: &str, internal_host: &str) ->
             }
         }
         LockKind::PodfileLock => {}
+        LockKind::GradleBuild => super::build_files::gradle_build(text, &mut p),
         LockKind::TerraformLock => {
             // provider "registry.terraform.io/<ns>/<name>" { version = "x" … }. A
             // provider is the Go module github.com/<ns>/terraform-provider-<name>,
@@ -730,7 +748,14 @@ pub(crate) fn select_lockfiles(paths: &[String]) -> Vec<(String, LockKind)> {
         .map(|(p, _)| dir(p))
         .collect();
     found.retain(|(p, k)| *k != LockKind::GoSum || !mod_dirs.contains(&dir(p)));
-    found.sort_by_key(|(p, _)| (p.matches('/').count(), p.clone()));
+    // Build scripts last: when the per-repository cap bites, real lockfiles stay.
+    found.sort_by_key(|(p, k)| {
+        (
+            *k == LockKind::GradleBuild,
+            p.matches('/').count(),
+            p.clone(),
+        )
+    });
     found
 }
 

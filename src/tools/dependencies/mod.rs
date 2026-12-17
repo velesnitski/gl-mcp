@@ -86,6 +86,8 @@ pub(crate) enum LockKind {
     /// Gradle version catalog: declared versions of direct dependencies only.
     GradleCatalog,
     PoetryLock,
+    /// uv's lockfile: the same `[[package]]` TOML shape as Poetry's.
+    UvLock,
     PipfileLock,
     Requirements,
     GemfileLock,
@@ -94,6 +96,8 @@ pub(crate) enum LockKind {
     PodfileLock,
     /// Terraform provider pins; providers are Go modules in OSV.
     TerraformLock,
+    /// `build.gradle(.kts)`: literal coordinates of direct dependencies only (ADR 092).
+    GradleBuild,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -301,6 +305,28 @@ const MAX_CI_FILES_PER_REPO: usize = 10;
 const MAX_INFRA_FILES_PER_REPO: usize = 40;
 /// Tree pages (100 entries each) walked per repository.
 const TREE_PAGES: usize = 20;
+/// When that is not enough: top-level folders walked on their own, and the page
+/// budget of each (ADR 092).
+const MAX_TOP_DIRS: usize = 100;
+const SUBTREE_PAGES: usize = 10;
+/// Top-level folders not walked separately: installed dependencies, generated
+/// output and media, where no project lockfile lives.
+const SKIP_TOP_DIRS: [&str; 14] = [
+    "node_modules",
+    "vendor",
+    "Pods",
+    "third_party",
+    "wp-admin",
+    "wp-includes",
+    ".git",
+    "assets",
+    "images",
+    "img",
+    "fonts",
+    "dist",
+    "build",
+    "uploads",
+];
 /// Repositories scanned at once. Bounded; results are put back in target order, so the
 /// report is identical to a one-at-a-time scan; GitLab 429s are retried by the client.
 const REPO_CONCURRENCY: usize = 16;
@@ -322,6 +348,9 @@ pub(crate) struct RepoScan {
     pub internal_skipped: usize,
     pub unversioned: usize,
     pub capped: bool,
+    /// Too large to list in one walk, and a folder walk hit its own budget too:
+    /// files deep in that folder may not have been seen (ADR 092).
+    pub tree_partial: bool,
     pub deps: Vec<Dep>,
     /// Which lockfile each dependency came from (same order as `deps`).
     pub dep_lockfile: Vec<String>,
@@ -541,6 +570,7 @@ mod concurrency_tests;
 #[cfg(test)]
 mod tests;
 
+mod build_files;
 mod fetch;
 mod logic;
 mod render;

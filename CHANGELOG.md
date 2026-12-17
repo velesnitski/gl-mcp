@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-17
+
+### Fixed
+
+- Large repositories no longer hide lockfiles: past the tree-walk budget, the root
+  and each top-level folder are walked separately, and repositories still too large
+  are named in the coverage notes instead of being truncated silently. (ADR 092)
+
+### Added
+
+- `uv.lock` support (registry packages only).
+- Direct dependencies declared in `build.gradle(.kts)` with literal versions.
+- Group `*` also covers projects in personal namespaces.
+- `fixtures/` and `testdata/` paths are skipped as test data.
+
 ## [2.19.0] - 2026-12-17
 
 ### Added
