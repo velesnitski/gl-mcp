@@ -76,6 +76,7 @@ functions live in `fetch.rs` (API calls), `logic.rs` (pure) and `render.rs`
 | `GITLAB_INSTANCES` | no | Multi-instance: comma-separated names |
 | `SENTRY_DSN` | no | Sentry error tracking |
 | `OSV_API_URL` | no | OSV mirror for dependency audits (default public api.osv.dev) |
+| `WPVULN_API_URL` | no | WPVulnerability mirror for WordPress components in dependency audits (default public www.wpvulnerability.net) |
 | `ENDOFLIFE_API_URL` | no | endoflife.date mirror for infrastructure end-of-life checks (default public endoflife.date/api) |
 | `GL_MCP_HTTP_TOKEN` | HTTP off loopback | Bearer token for `--transport http`; mandatory unless `--host` is loopback (default) |
 | `GL_MCP_ALLOWED_HOSTS` | no | HTTP off loopback: comma-separated `Host` values to accept |

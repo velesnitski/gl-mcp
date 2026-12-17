@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-17
+
+### Added
+
+- `audit_dependencies` and the weekly dependency email now cover WordPress plugins, themes and core committed into a repository. They are found under `wp-content/` and `wp-includes/`, versioned from their own headers, and matched against WPVulnerability (keyless). Before this, vendored components were invisible to the audit: no lockfile, and no WordPress feed in OSV. `WPVULN_API_URL` points at a mirror. (ADR 091)
+
 ## [2.18.0] - 2026-12-17
 
 ### Added

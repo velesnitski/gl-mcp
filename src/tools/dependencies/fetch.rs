@@ -187,6 +187,58 @@ pub(super) async fn scan_repo(
             scan.deps.push(d);
         }
     }
+    // Vendored WordPress components (ADR 091): versioned from their own headers.
+    let mut candidates: BTreeSet<String> = blobs.iter().cloned().collect();
+    let roots = wp_roots(tree.iter().filter_map(|e| e["path"].as_str()));
+    for root in roots.iter().take(3) {
+        candidates.insert(format!("{root}wp-includes/version.php"));
+        for (dir, file) in [("plugins", None), ("themes", Some("style.css"))] {
+            let dir = format!("{root}wp-content/{dir}");
+            let Ok(entries) = client
+                .get_all_pages::<Value>(
+                    &format!("/projects/{enc}/repository/tree"),
+                    &[("path", dir.as_str()), ("per_page", "100")],
+                    3,
+                )
+                .await
+            else {
+                continue;
+            };
+            for e in entries
+                .iter()
+                .filter(|e| e["type"].as_str() == Some("tree"))
+            {
+                let Some(slug) = e["name"].as_str() else {
+                    continue;
+                };
+                let file = file.map_or(format!("{slug}.php"), str::to_string);
+                candidates.insert(format!("{dir}/{slug}/{file}"));
+            }
+        }
+    }
+    let mut wp: Vec<(String, Ecosystem)> = candidates
+        .into_iter()
+        .filter_map(|b| wp_component(&b).map(|e| (b, e)))
+        .collect();
+    if wp.len() > MAX_WP_FILES_PER_REPO {
+        scan.capped = true;
+        wp.truncate(MAX_WP_FILES_PER_REPO);
+    }
+    let wp_paths: Vec<String> = wp.iter().map(|(p, _)| p.clone()).collect();
+    let wp_texts = fetch_raw(client, &enc, &wp_paths).await;
+    let before = scan.deps.len();
+    for ((file, eco), text) in wp.into_iter().zip(wp_texts) {
+        if let Some(d) = text.ok().and_then(|t| wp_dep(&file, eco, &t)) {
+            scan.dep_lockfile.push(file);
+            scan.dep_dev.push(false);
+            scan.dep_build.push(false);
+            scan.deps.push(d);
+        }
+    }
+    if scan.deps.len() > before {
+        scan.lockfiles
+            .push(("WordPress components".into(), scan.deps.len() - before));
+    }
     Ok(scan)
 }
 
@@ -345,12 +397,57 @@ pub(crate) async fn collect_audit(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    // WordPress components are not in OSV: they get no ids here and their own
+    // advisories below (ADR 091).
+    let osv_deps: Vec<Dep> = unique
+        .iter()
+        .filter(|d| d.ecosystem.in_osv())
+        .cloned()
+        .collect();
     let osv = Osv::from_env()?;
-    let ids_per_dep = if unique.is_empty() {
+    let mut osv_ids = if osv_deps.is_empty() {
         Vec::new()
     } else {
-        osv.query_batch(&unique).await?
-    };
+        osv.query_batch(&osv_deps).await?
+    }
+    .into_iter();
+    let ids_per_dep: Vec<Vec<String>> = unique
+        .iter()
+        .map(|d| {
+            if d.ecosystem.in_osv() {
+                osv_ids.next().unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
+    let wp_deps: Vec<Dep> = unique
+        .iter()
+        .filter(|d| !d.ecosystem.in_osv())
+        .cloned()
+        .collect();
+    let mut wp_found: BTreeMap<Dep, Vec<Advisory>> = BTreeMap::new();
+    let mut wp_fan = FanOut::default();
+    if !wp_deps.is_empty() {
+        let wpv = WpVuln::from_env()?;
+        let wpv = &wpv;
+        let got: Vec<(Dep, Result<Vec<Advisory>>)> = stream::iter(wp_deps)
+            .map(|d| async move {
+                let r = wpv.advisories(&d).await;
+                (d, r)
+            })
+            .buffer_unordered(ADVISORY_CONCURRENCY)
+            .collect()
+            .await;
+        for (d, r) in got {
+            if let Some(a) = wp_fan.take(r) {
+                wp_found.insert(d, a);
+            }
+        }
+    }
+    let wp_warning = wp_fan
+        .finish("WordPress advisory lookups")?
+        .unwrap_or_default();
     tracing::info!(
         "phase: {} packages matched against OSV in {:.1?}",
         unique.len(),
@@ -389,11 +486,12 @@ pub(crate) async fn collect_audit(
 
     let mut findings: Vec<PackageFinding> = Vec::new();
     for (dep, ids) in unique.iter().zip(&ids_per_dep) {
-        let advisories: Vec<Advisory> = ids
+        let mut advisories: Vec<Advisory> = ids
             .iter()
             .filter_map(|id| records.get(id))
             .map(|v| advisory_for(v, dep))
             .collect();
+        advisories.extend(wp_found.remove(dep).unwrap_or_default());
         if advisories.is_empty() {
             continue;
         }
@@ -438,7 +536,7 @@ pub(crate) async fn collect_audit(
         findings,
         infra,
         platform,
-        warnings: format!("{warning}{lookup_warning}{infra_warning}"),
+        warnings: format!("{warning}{lookup_warning}{wp_warning}{infra_warning}"),
     })
 }
 

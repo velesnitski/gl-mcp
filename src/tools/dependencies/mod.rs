@@ -37,10 +37,22 @@ pub(crate) enum Ecosystem {
     Maven,
     /// Swift Package Manager, keyed by repository URL.
     SwiftURL,
+    /// Vendored WordPress components, matched against WPVulnerability (ADR 091).
+    WordPressPlugin,
+    WordPressTheme,
+    WordPressCore,
 }
 
 impl Ecosystem {
-    /// The ecosystem name OSV expects.
+    /// Matched against OSV; WordPress components are not in it.
+    pub(crate) fn in_osv(self) -> bool {
+        !matches!(
+            self,
+            Self::WordPressPlugin | Self::WordPressTheme | Self::WordPressCore
+        )
+    }
+
+    /// The ecosystem name OSV expects (also the report's label).
     pub(crate) fn osv_name(self) -> &'static str {
         match self {
             Self::CratesIo => "crates.io",
@@ -51,6 +63,9 @@ impl Ecosystem {
             Self::RubyGems => "RubyGems",
             Self::Maven => "Maven",
             Self::SwiftURL => "SwiftURL",
+            Self::WordPressPlugin => "WordPress plugin",
+            Self::WordPressTheme => "WordPress theme",
+            Self::WordPressCore => "WordPress",
         }
     }
 }
@@ -529,6 +544,8 @@ mod tests;
 mod fetch;
 mod logic;
 mod render;
+mod wordpress;
 pub use self::fetch::*;
 pub(crate) use self::logic::*;
 pub(crate) use self::render::*;
+pub(crate) use self::wordpress::*;
