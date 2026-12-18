@@ -691,7 +691,7 @@ pub(super) async fn collect_infra(
             .unwrap_or("")
             .to_string();
         platform.instance = !version.is_empty();
-        if let Some(verdict) = infra::verdict(gl, &version, today, true) {
+        if let Some(verdict) = infra::verdict(gl, &version, today, Some("HIGH")) {
             out.push(infra::InfraFinding {
                 repo: platform_repo(PLATFORM_INSTANCE, &host),
                 files: Vec::new(),
@@ -722,7 +722,7 @@ pub(super) async fn collect_infra(
                 if rv.is_empty() || d["online"].as_bool() == Some(false) {
                     continue;
                 }
-                let Some(verdict) = infra::verdict(gl, &rv, today, false) else {
+                let Some(verdict) = infra::verdict(gl, &rv, today, None) else {
                     continue;
                 };
                 let cycle = infra::match_cycle(gl, &rv).map_or(rv.clone(), |c| c.cycle.clone());

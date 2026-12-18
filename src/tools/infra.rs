@@ -469,14 +469,15 @@ fn supported(c: &Cycle, today: NaiveDate) -> bool {
 }
 
 /// End-of-life verdict, or `None` when the version is supported (or unknown to the
-/// product's data — never guessed). `patch_lag` additionally flags a supported cycle
-/// that is behind its latest patch: right for GitLab, whose patch releases are
-/// security releases; noise for image tags, which usually name a minor.
+/// product's data — never guessed). `patch_lag`, when set, additionally flags a
+/// supported cycle that is behind its latest patch, at that severity: right for
+/// GitLab and for images pinned to an exact patch (ADR 093); noise for tags that name
+/// only a major or minor, which float to the latest patch on every rebuild.
 pub(crate) fn verdict(
     cycles: &[Cycle],
     version: &str,
     today: NaiveDate,
-    patch_lag: bool,
+    patch_lag: Option<&'static str>,
 ) -> Option<Verdict> {
     let cycle = match_cycle(cycles, version)?;
     // Cycles come newest first. Where a product marks LTS lines, recommend the newest
@@ -501,7 +502,7 @@ pub(crate) fn verdict(
     if let Some((d, r, latest)) = backported {
         // Only where patch numbers are the vendor's own (patch_lag): a runner's
         // patch series is not the instance's.
-        let behind = patch_lag
+        let behind = patch_lag.is_some()
             && super::dependencies::compare_versions(latest, version)
                 == std::cmp::Ordering::Greater;
         return Some(if behind {
@@ -543,16 +544,32 @@ pub(crate) fn verdict(
             note: format!("{} reaches end of life on {d}", cycle.cycle),
             fix,
         }),
-        _ if patch_lag => {
+        _ => {
+            let severity = patch_lag?;
             let latest = cycle.latest.as_deref()?;
             (super::dependencies::compare_versions(latest, version) == std::cmp::Ordering::Greater).then(|| Verdict {
-                severity: "HIGH",
+                severity,
                 note: format!("behind the latest {} patch release ({latest}); patch releases carry security fixes", cycle.cycle),
                 fix: format!("→ {latest}"),
             })
         }
-        _ => None,
     }
+}
+
+/// Patch-lag severity for a declared version (ADR 093): only an exact patch pin can
+/// lag (a major or minor tag floats to the latest patch on rebuild). HIGH where the
+/// vendor ships security fixes as coordinated patch releases, MEDIUM elsewhere.
+pub(crate) fn pin_lag_severity(product: &str, version: &str) -> Option<&'static str> {
+    let exact = version
+        .split('.')
+        .filter(|p| p.parse::<u64>().is_ok())
+        .count()
+        >= 3;
+    exact.then_some(if matches!(product, "nodejs" | "gitlab") {
+        "HIGH"
+    } else {
+        "MEDIUM"
+    })
 }
 
 /// An end-of-life finding, located.
@@ -624,7 +641,8 @@ pub(crate) fn findings_for(
         let Some(c) = cycles.get(&r.product) else {
             continue;
         };
-        let Some(v) = verdict(c, &r.version, today, false) else {
+        let lag = pin_lag_severity(&r.product, &r.version);
+        let Some(v) = verdict(c, &r.version, today, lag) else {
             continue;
         };
         let f = by_key
@@ -833,7 +851,7 @@ mod tests {
     fn verdicts_eol_soon_supported_and_patch_lag() {
         let c = cycles();
         let today = day("2026-02-15");
-        let v = verdict(&c, "18.19.1", today, false).unwrap();
+        let v = verdict(&c, "18.19.1", today, None).unwrap();
         assert_eq!(v.severity, "HIGH");
         assert!(v.note.contains("2025-04-30"));
         assert_eq!(
@@ -841,28 +859,39 @@ mod tests {
             "newest supported LTS, not the newer non-LTS 23"
         );
         assert_eq!(
-            verdict(&c, "20", today, false).unwrap().severity,
+            verdict(&c, "20", today, None).unwrap().severity,
             "MEDIUM",
             "EOL within 90 days"
         );
         assert!(
-            verdict(&c, "22.1.0", today, false).is_none(),
+            verdict(&c, "22.1.0", today, None).is_none(),
             "supported, no patch-lag check for images"
         );
-        let lag = verdict(&c, "22.1.0", today, true).unwrap();
+        let lag = verdict(&c, "22.1.0", today, Some("HIGH")).unwrap();
         assert_eq!(
             (lag.severity, lag.fix.as_str()),
             ("HIGH", "→ 22.11.0"),
             "GitLab-style patch lag"
         );
         assert!(
-            verdict(&c, "22.11.0", today, true).is_none(),
+            verdict(&c, "22.11.0", today, Some("HIGH")).is_none(),
             "on the latest patch"
         );
         assert_eq!(
-            verdict(&c, "3.18", today, false).unwrap().note,
+            verdict(&c, "3.18", today, None).unwrap().note,
             "3.18 is end of life"
         );
+    }
+
+    #[test]
+    fn exact_pins_lag_floating_tags_do_not() {
+        assert_eq!(pin_lag_severity("nodejs", "22.1.0"), Some("HIGH"));
+        assert_eq!(pin_lag_severity("postgresql", "16.4.1"), Some("MEDIUM"));
+        assert_eq!(pin_lag_severity("nodejs", "22"), None, "major tag floats");
+        assert_eq!(pin_lag_severity("python", "3.12"), None, "minor tag floats");
+        let (c, today) = (cycles(), day("2026-02-15"));
+        let v = verdict(&c, "22.1.0", today, pin_lag_severity("nodejs", "22.1.0")).unwrap();
+        assert_eq!((v.severity, v.fix.as_str()), ("HIGH", "→ 22.11.0"));
     }
 
     #[test]
@@ -873,7 +902,7 @@ mod tests {
             {"cycle": "40.8", "eol": "2025-08-01", "latest": "40.8.4", "latestReleaseDate": "2025-07-15"},
         ]));
         let today = day("2026-02-15");
-        let on_latest = verdict(&c, "40.9.7", today, true).unwrap();
+        let on_latest = verdict(&c, "40.9.7", today, Some("HIGH")).unwrap();
         assert_eq!(
             on_latest.severity, "MEDIUM",
             "on the newest backport: outside maintenance, not unpatched"
@@ -888,7 +917,7 @@ mod tests {
             "false once a backport shipped after EOL"
         );
         assert_eq!(on_latest.fix, "→ 41.2 (supported until 2027-01-10)");
-        let behind = verdict(&c, "40.9.5", today, true).unwrap();
+        let behind = verdict(&c, "40.9.5", today, Some("HIGH")).unwrap();
         assert_eq!(behind.severity, "HIGH", "missing a backport that exists");
         assert!(
             behind.fix.starts_with("→ 40.9.7 now; → 41.2"),
@@ -896,11 +925,11 @@ mod tests {
             behind.fix
         );
         assert_eq!(
-            verdict(&c, "40.9.5", today, false).unwrap().severity,
+            verdict(&c, "40.9.5", today, None).unwrap().severity,
             "MEDIUM",
             "no patch-lag (runners): own patch series"
         );
-        let dead = verdict(&c, "40.8.4", today, true).unwrap();
+        let dead = verdict(&c, "40.8.4", today, Some("HIGH")).unwrap();
         assert!(
             dead.note.contains("no security fixes since"),
             "last patch before EOL: genuinely unpatched"

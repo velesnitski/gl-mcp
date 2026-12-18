@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.21.0] - 2026-12-18
+
+### Added
+
+- Images and platform versions pinned to an exact patch are flagged when their
+  supported line has a newer patch release: HIGH for Node.js and GitLab, whose patch
+  releases are security releases, MEDIUM otherwise. A runtime security release is
+  reported as soon as it ships, without waiting for an advisory feed. (ADR 093)
+
 ## [2.20.1] - 2026-12-17
 
 ### Fixed
