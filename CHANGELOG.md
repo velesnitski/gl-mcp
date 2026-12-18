@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.21.1] - 2026-12-18
+
+### Fixed
+
+- Release builds no longer reuse compiled C objects across runner images, which
+  carried newer glibc symbols into the Linux link. The 2.20.1 and 2.21.0 tags have
+  no release binaries because of this; 2.21.1 ships both changes. (ADR 088 addendum)
+
 ## [2.21.0] - 2026-12-18
 
 ### Added

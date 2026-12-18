@@ -41,3 +41,7 @@ on the newest Ubuntu image therefore required glibc 2.38 and would not start on
 Debian 12 or Ubuntu 22.04, which consumers run in CI containers. The Linux binary
 is now built on Ubuntu 22.04, and the release fails if it requires anything newer
 than glibc 2.35.
+
+The first release after that change failed its link step: the build cache restored C
+objects compiled on the newer image. The cache is now keyed by runner image, and the
+glibc check stays as the gate that caught it.

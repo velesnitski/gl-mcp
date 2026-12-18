@@ -35,7 +35,11 @@ jobs:
       - uses: actions/checkout@v4
       # Toolchain from rust-toolchain.toml (ADR 084): one pinned version everywhere.
       - run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      # Keyed by runner image: C objects compiled on another image carry its
+      # glibc symbols into the link (ADR 088 addendum).
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
       - run: cargo build --release --target ${{ matrix.target }}
       - name: Copy artifact (Unix)
         if: runner.os != 'Windows'
