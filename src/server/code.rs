@@ -372,43 +372,49 @@ impl GlMcpServer {
     // ─── AI Adoption ───
 
     #[tool(
-        description = "Scan a GitLab group — or a single project — for AI-assisted development adoption: CLAUDE.md, .claude/agents, skills, MCP configs, other assistants (Copilot/Cursor/Aider/Junie/Gemini/Cline), agent-memory, ADR practice, and Co-Authored-By AI commits. Returns an industry benchmark (maturity tier, config coverage, suggestions) plus per-team scorecard with adoption levels (L0-L3) and quality flags."
+        description = "Scan a GitLab group — or a single project, or a GitHub repository link (needs GITHUB_TOKEN for private repos) — for AI-assisted development adoption: CLAUDE.md, .claude/agents, skills, MCP configs, other assistants (Copilot/Cursor/Aider/Junie/Gemini/Cline), agent-memory, ADR practice, and Co-Authored-By AI commits. Returns an industry benchmark (maturity tier, config coverage, suggestions) plus per-team scorecard with adoption levels (L0-L3) and quality flags."
     )]
     async fn get_ai_adoption(
         &self,
         Parameters(p): Parameters<GetAiAdoptionParams>,
     ) -> Result<CallToolResult, McpError> {
-        simple_tool!(self, p, "get_ai_adoption", &p.group_path, |client| {
+        let client = adoption_client(&self.resolver, &p.instance, &p.group_path)?;
+        tool_call!(
+            self,
+            "get_ai_adoption",
             tools::adoption::get_ai_adoption(
                 client,
                 &p.group_path,
                 p.days.unwrap_or(30),
                 p.dormant_days.unwrap_or(tools::adoption::DORMANT_DAYS),
                 p.summary_only.unwrap_or(false),
+                p.author.as_deref(),
             )
-            .await
-        })
+            .await,
+            shrink_hints_for(&p)
+        )
     }
 
     #[tool(
-        description = "Generate an HTML AI adoption report for a GitLab group (or a single project): industry benchmark, level funnel, per-team scorecard, trajectories, in-flight pipeline, quality flags, recommendations. Dark theme with Export PDF. Save to file and open in browser."
+        description = "Generate an HTML AI adoption report for a GitLab group (or a single project, or a GitHub repository link): industry benchmark, level funnel, per-team scorecard, trajectories, in-flight pipeline, quality flags, recommendations. Dark theme with Export PDF. Save to file and open in browser."
     )]
     async fn generate_ai_adoption_report(
         &self,
         Parameters(p): Parameters<GenerateAiAdoptionReportParams>,
     ) -> Result<CallToolResult, McpError> {
-        simple_tool!(
+        let client = adoption_client(&self.resolver, &p.instance, &p.group_path)?;
+        tool_call!(
             self,
-            p,
             "generate_ai_adoption_report",
-            &p.group_path,
-            |client| tools::adoption::generate_ai_adoption_report(
+            tools::adoption::generate_ai_adoption_report(
                 client,
                 &p.group_path,
                 p.days.unwrap_or(30),
-                p.dormant_days.unwrap_or(tools::adoption::DORMANT_DAYS)
+                p.dormant_days.unwrap_or(tools::adoption::DORMANT_DAYS),
+                p.author.as_deref(),
             )
-            .await
+            .await,
+            shrink_hints_for(&p)
         )
     }
 

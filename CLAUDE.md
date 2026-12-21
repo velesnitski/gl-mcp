@@ -36,6 +36,7 @@ src/
     ├── pipelines/    # list/get pipelines, get_job_log, retry/cancel, get_mr_pipelines
     ├── commits/      # list_commits, diffs, file_content, user/team/group activity, compare_developers
     ├── repository/   # search_code, tree, languages, tags, branches, environments, deploy_frequency, project_stats
+    ├── adoption/     # AI adoption scan; github.rs reads one GitHub repo into the same scan (ADR 094)
     ├── reports/      # HTML reports: dev, team, project (with auto-observations, print CSS)
     ├── lint/         # validate_commit/mr/mr_changes, analyze_file/project, validate_project_commits
     ├── dependencies/ # audit_dependencies / get_vulnerability: lockfile parsers, advisory merge, upgrade targets, OSV.dev
@@ -76,6 +77,7 @@ functions live in `fetch.rs` (API calls), `logic.rs` (pure) and `render.rs`
 | `GITLAB_INSTANCES` | no | Multi-instance: comma-separated names |
 | `SENTRY_DSN` | no | Sentry error tracking |
 | `OSV_API_URL` | no | OSV mirror for dependency audits (default public api.osv.dev) |
+| `GITHUB_TOKEN` | no | AI adoption scan of a GitHub repo link (ADR 094); private repos only, never a tool argument |
 | `WPVULN_API_URL` | no | WPVulnerability mirror for WordPress components in dependency audits (default public www.wpvulnerability.net) |
 | `ENDOFLIFE_API_URL` | no | endoflife.date mirror for infrastructure end-of-life checks (default public endoflife.date/api) |
 | `GL_MCP_HTTP_TOKEN` | HTTP off loopback | Bearer token for `--transport http`; mandatory unless `--host` is loopback (default) |

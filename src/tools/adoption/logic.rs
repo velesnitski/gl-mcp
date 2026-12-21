@@ -773,6 +773,13 @@ pub(super) fn anchor(href: &str, text: &str) -> String {
 pub(super) fn sub_url(web_url: &str, suffix: &str) -> String {
     if web_url.is_empty() {
         String::new()
+    } else if web_url.starts_with("https://github.com/") {
+        // GitHub pages have no `/-/` segment, and merge requests are pull requests.
+        let suffix = suffix.strip_prefix("/-").unwrap_or(suffix).replace(
+            "/merge_requests?scope=all&state=merged",
+            "/pulls?q=is%3Apr+is%3Amerged",
+        );
+        format!("{web_url}{suffix}")
     } else {
         format!("{web_url}{suffix}")
     }

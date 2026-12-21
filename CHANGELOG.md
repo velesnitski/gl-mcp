@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-22
+
+### Added
+
+- The AI adoption scan and report accept a GitHub repository link and read that
+  repository from GitHub, with the same markers, levels and report as for GitLab.
+  Private repositories need a read-only `GITHUB_TOKEN` in the environment; the
+  token is never a tool argument. (ADR 094)
+- `author` on both adoption tools limits commits and merge or pull requests to one
+  person. (ADR 094)
+
 ## [2.21.1] - 2026-12-18
 
 ### Fixed

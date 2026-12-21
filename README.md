@@ -277,7 +277,7 @@ For HTTP transport: `gl-mcp --transport http --port 8000` (loopback only; see Tr
 ### AI Adoption & Spec Audit
 | Tool | Description |
 |------|-------------|
-| `get_ai_adoption` | Org-wide AI-tooling adoption scan: active vs configured per team |
+| `get_ai_adoption` | Org-wide AI-tooling adoption scan: active vs configured per team; also one GitHub repo by link, optional `author` |
 | `generate_ai_adoption_report` | HTML adoption report (AI-Active/Configured axes, evidence links) |
 | `audit_spec_drift` | Audit a documented spec against the repo (routes, versions, security) |
 | `generate_spec_audit_report` | HTML spec-drift report for a project |
@@ -332,6 +332,7 @@ Language detection for 25+ languages including PHP, Go, Kotlin, Swift, TypeScrip
 | `GL_MCP_HTTP_TOKEN` | HTTP off loopback | Bearer token clients must send; required when `--host` is not loopback |
 | `GL_MCP_ALLOWED_HOSTS` | No | HTTP off loopback: comma-separated `Host` values to accept |
 | `OSV_API_URL` | No | OSV mirror for dependency audits (default: public api.osv.dev) |
+| `GITHUB_TOKEN` | No | Read-only token for AI adoption scans of private GitHub repositories (public ones work without it) |
 | `WPVULN_API_URL` | No | WPVulnerability mirror for WordPress components in dependency audits (default: public www.wpvulnerability.net) |
 | `ENDOFLIFE_API_URL` | No | endoflife.date mirror for infrastructure end-of-life checks (default: public endoflife.date) |
 
@@ -413,7 +414,7 @@ headless mode.
 Same engines as the MCP tools, printed to stdout for scheduled email jobs:
 
 ```bash
-gl-mcp --adoption-report GROUP [--days 30] [--gl-instance NAME] > ai.html
+gl-mcp --adoption-report GROUP|GITHUB_URL [--days 30] [--gl-instance NAME] > ai.html
 gl-mcp --dependency-audit GROUP [--previous last.json] [--snapshot-out now.json] \
        [--full-out full.html] [--max-projects 200] [--gl-instance NAME] > body.html
 ```

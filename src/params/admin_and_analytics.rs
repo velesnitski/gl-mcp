@@ -544,7 +544,7 @@ pub struct GenerateProjectReportParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct GenerateAiAdoptionReportParams {
     #[schemars(
-        description = "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to report on just that repo."
+        description = "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to report on just that repo. A GitHub repository link (https://github.com/owner/repo) scans that repo on GitHub."
     )]
     pub group_path: String,
     #[schemars(description = "Days of commit history to scan for AI co-authorship (default: 30)")]
@@ -555,6 +555,10 @@ pub struct GenerateAiAdoptionReportParams {
     )]
     #[serde(default, deserialize_with = "flex::deserialize_opt_u32")]
     pub dormant_days: Option<u32>,
+    #[schemars(
+        description = "Only count commits and MRs/PRs by this person: case-insensitive match on author name, email or username"
+    )]
+    pub author: Option<String>,
     #[schemars(description = "GitLab instance name (optional)")]
     pub instance: Option<String>,
 }
@@ -562,7 +566,7 @@ pub struct GenerateAiAdoptionReportParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct GetAiAdoptionParams {
     #[schemars(
-        description = "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to scan just that repo."
+        description = "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to scan just that repo. A GitHub repository link (https://github.com/owner/repo) scans that repo on GitHub."
     )]
     pub group_path: String,
     #[schemars(description = "Days of commit history to scan for AI co-authorship (default: 30)")]
@@ -575,6 +579,10 @@ pub struct GetAiAdoptionParams {
     pub dormant_days: Option<u32>,
     #[schemars(description = "Return compact one-line summary (~5x smaller). Use first to scan.")]
     pub summary_only: Option<bool>,
+    #[schemars(
+        description = "Only count commits and MRs/PRs by this person: case-insensitive match on author name, email or username"
+    )]
+    pub author: Option<String>,
     #[schemars(description = "GitLab instance name (optional)")]
     pub instance: Option<String>,
 }

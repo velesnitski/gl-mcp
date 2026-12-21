@@ -1400,10 +1400,17 @@
     "name": "delete_project"
   },
   {
-    "description": "Generate an HTML AI adoption report for a GitLab group (or a single project): industry benchmark, level funnel, per-team scorecard, trajectories, in-flight pipeline, quality flags, recommendations. Dark theme with Export PDF. Save to file and open in browser.",
+    "description": "Generate an HTML AI adoption report for a GitLab group (or a single project, or a GitHub repository link): industry benchmark, level funnel, per-team scorecard, trajectories, in-flight pipeline, quality flags, recommendations. Dark theme with Export PDF. Save to file and open in browser.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "author": {
+          "description": "Only count commits and MRs/PRs by this person: case-insensitive match on author name, email or username",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "days": {
           "default": null,
           "description": "Days of commit history to scan for AI co-authorship (default: 30)",
@@ -1425,7 +1432,7 @@
           ]
         },
         "group_path": {
-          "description": "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to report on just that repo.",
+          "description": "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to report on just that repo. A GitHub repository link (https://github.com/owner/repo) scans that repo on GitHub.",
           "type": "string"
         },
         "instance": {
@@ -1672,10 +1679,17 @@
     "name": "generate_team_report"
   },
   {
-    "description": "Scan a GitLab group — or a single project — for AI-assisted development adoption: CLAUDE.md, .claude/agents, skills, MCP configs, other assistants (Copilot/Cursor/Aider/Junie/Gemini/Cline), agent-memory, ADR practice, and Co-Authored-By AI commits. Returns an industry benchmark (maturity tier, config coverage, suggestions) plus per-team scorecard with adoption levels (L0-L3) and quality flags.",
+    "description": "Scan a GitLab group — or a single project, or a GitHub repository link (needs GITHUB_TOKEN for private repos) — for AI-assisted development adoption: CLAUDE.md, .claude/agents, skills, MCP configs, other assistants (Copilot/Cursor/Aider/Junie/Gemini/Cline), agent-memory, ADR practice, and Co-Authored-By AI commits. Returns an industry benchmark (maturity tier, config coverage, suggestions) plus per-team scorecard with adoption levels (L0-L3) and quality flags.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "author": {
+          "description": "Only count commits and MRs/PRs by this person: case-insensitive match on author name, email or username",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "days": {
           "default": null,
           "description": "Days of commit history to scan for AI co-authorship (default: 30)",
@@ -1697,7 +1711,7 @@
           ]
         },
         "group_path": {
-          "description": "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to scan just that repo.",
+          "description": "Group path (e.g., 'my-org') — scans all projects including subgroups. A single project path also works, to scan just that repo. A GitHub repository link (https://github.com/owner/repo) scans that repo on GitHub.",
           "type": "string"
         },
         "instance": {

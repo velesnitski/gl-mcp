@@ -4,7 +4,7 @@
 //!   gl-mcp                              # stdio transport (default)
 //!   gl-mcp --transport http --port 8000 # HTTP/SSE transport for n8n, etc. (loopback;
 //!                                       # --host 0.0.0.0 needs GL_MCP_HTTP_TOKEN)
-//!   gl-mcp --adoption-report GROUP [--days N] [--gl-instance NAME] > report.html
+//!   gl-mcp --adoption-report GROUP|GITHUB_URL [--days N] [--gl-instance NAME] > report.html
 //!                                       # one-shot: print the AI-adoption HTML
 //!                                       # report to stdout and exit. Same engine
 //!                                       # as the generate_ai_adoption_report MCP
@@ -106,14 +106,20 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or("");
 
         let resolver = gl_mcp::resolver::Resolver::new(&config);
-        let client = resolver
-            .resolve(instance, "")
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let client = match tools::adoption::github_repo(group) {
+            Some(_) => None,
+            None => Some(
+                resolver
+                    .resolve(instance, "")
+                    .map_err(|e| anyhow::anyhow!("{e}"))?,
+            ),
+        };
         let html = tools::adoption::generate_ai_adoption_report(
             client,
             group,
             days,
             tools::adoption::DORMANT_DAYS,
+            None,
         )
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;

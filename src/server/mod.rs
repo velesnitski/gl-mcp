@@ -76,6 +76,19 @@ fn resolve_client<'a>(
         .map_err(|e| McpError::internal_error(e.to_string(), None))
 }
 
+/// GitLab client for an adoption scan; none for a GitHub link (ADR 094), which
+/// must not be resolved as a GitLab instance.
+fn adoption_client<'a>(
+    resolver: &'a Resolver,
+    instance: &Option<String>,
+    target: &str,
+) -> std::result::Result<Option<&'a GitLabClient>, McpError> {
+    if tools::adoption::github_repo(target).is_some() {
+        return Ok(None);
+    }
+    resolve_client(resolver, instance, target).map(Some)
+}
+
 /// Strip markdown formatting from prose to save tokens in compact mode.
 ///
 /// Content inside fenced code blocks (``` or ~~~) is left **byte-for-byte

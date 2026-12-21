@@ -2,22 +2,107 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::error::Error;
 
-/// Count `.md` blobs in a repository tree path. Returns 0 on any error (404 is normal).
-pub(super) async fn count_md_files(
-    client: &GitLabClient,
-    project_id: u64,
-    path: &str,
-    per_page: &str,
-) -> usize {
-    let entries: Vec<Value> = client
-        .get(
-            &format!("/projects/{project_id}/repository/tree"),
-            &[("path", path), ("per_page", per_page)],
-        )
+/// Where one repository is read from (ADR 094). The GitHub arm returns GitLab-shaped
+/// JSON, so everything after the fetch is shared.
+pub(super) enum Source<'a> {
+    GitLab(&'a GitLabClient, u64),
+    GitHub(&'a GitHub),
+}
+
+impl Source<'_> {
+    /// Directory entries (`name`, `type` tree/blob), at most `limit`. Empty on any
+    /// error: a missing directory is normal.
+    async fn tree(&self, path: &str, limit: usize) -> Vec<Value> {
+        match self {
+            Source::GitLab(client, id) => {
+                let per_page = limit.to_string();
+                let mut q = vec![("per_page", per_page.as_str())];
+                if !path.is_empty() {
+                    q.push(("path", path));
+                }
+                client
+                    .get(&format!("/projects/{id}/repository/tree"), &q)
+                    .await
+                    .or_default_logged()
+            }
+            Source::GitHub(gh) => gh.tree(path, limit).await.or_default_logged(),
+        }
+    }
+
+    /// File object with `size`, `content` and `encoding` on the default branch.
+    async fn file(&self, path: &str, default_branch: &str) -> Option<Value> {
+        match self {
+            Source::GitLab(client, id) => {
+                let ref_name = if default_branch.is_empty() {
+                    "HEAD"
+                } else {
+                    default_branch
+                };
+                client
+                    .get(
+                        &format!(
+                            "/projects/{id}/repository/files/{}",
+                            urlencoding::encode(path)
+                        ),
+                        &[("ref", ref_name)],
+                    )
+                    .await
+                    .ok()
+            }
+            Source::GitHub(gh) => gh.file(path).await.ok(),
+        }
+    }
+
+    /// Commits for GitLab-style query keys (`since`, `path`, `per_page`, `all`).
+    async fn commits(&self, params: &[(&str, &str)]) -> Vec<Value> {
+        match self {
+            Source::GitLab(client, id) => client
+                .get(&format!("/projects/{id}/repository/commits"), params)
+                .await
+                .or_default_logged(),
+            Source::GitHub(gh) => gh.commits(params).await.or_default_logged(),
+        }
+    }
+
+    /// Branches, most recently updated first where the host can sort.
+    async fn branches(&self) -> Vec<Value> {
+        match self {
+            Source::GitLab(client, id) => client
+                .get(
+                    &format!("/projects/{id}/repository/branches"),
+                    &[("per_page", "100"), ("sort", "updated_desc")],
+                )
+                .await
+                .or_default_logged(),
+            Source::GitHub(gh) => gh.branches().await.or_default_logged(),
+        }
+    }
+
+    /// Merge/pull requests updated in the window.
+    async fn mrs(&self, since: &str) -> Vec<Value> {
+        match self {
+            Source::GitLab(client, id) => client
+                .get(
+                    &format!("/projects/{id}/merge_requests"),
+                    &[
+                        ("updated_after", since),
+                        ("state", "all"),
+                        ("per_page", "50"),
+                    ],
+                )
+                .await
+                .or_default_logged(),
+            Source::GitHub(gh) => gh.pulls(since).await.or_default_logged(),
+        }
+    }
+}
+
+/// Count `.md` blobs in a directory. Returns 0 on any error (404 is normal).
+pub(super) async fn count_md_files(src: &Source<'_>, path: &str, limit: usize) -> usize {
+    src.tree(path, limit)
         .await
-        .or_default_logged();
-    entries
         .iter()
         .filter(|e| {
             e["type"].as_str() == Some("blob")
@@ -28,15 +113,9 @@ pub(super) async fn count_md_files(
 
 /// Count skills under `.claude/skills`. Supports both layouts: flat `<name>.md`
 /// files and the directory format `<name>/SKILL.md` (each subdirectory = one skill).
-pub(super) async fn count_skills(client: &GitLabClient, project_id: u64) -> usize {
-    let entries: Vec<Value> = client
-        .get(
-            &format!("/projects/{project_id}/repository/tree"),
-            &[("path", ".claude/skills"), ("per_page", "100")],
-        )
+pub(super) async fn count_skills(src: &Source<'_>) -> usize {
+    src.tree(".claude/skills", 100)
         .await
-        .or_default_logged();
-    entries
         .iter()
         .filter(|e| match e["type"].as_str() {
             Some("blob") => e["name"].as_str().is_some_and(|n| n.ends_with(".md")),
@@ -47,21 +126,15 @@ pub(super) async fn count_skills(client: &GitLabClient, project_id: u64) -> usiz
 }
 
 pub(super) async fn scan_repo(
-    client: &GitLabClient,
-    project_id: u64,
+    src: &Source<'_>,
     default_branch: &str,
     since: &str,
+    author: Option<&str>,
 ) -> RepoMarkers {
     let mut m = RepoMarkers::default();
 
     // 1. Root tree
-    let root: Vec<Value> = client
-        .get(
-            &format!("/projects/{project_id}/repository/tree"),
-            &[("per_page", "100")],
-        )
-        .await
-        .or_default_logged();
+    let root = src.tree("", 100).await;
 
     let mut has_claude_dir = false;
     let mut need_docs_check = false;
@@ -106,13 +179,7 @@ pub(super) async fn scan_repo(
     // Copilot's instructions live nested under `.github/`; one cheap tree read,
     // only when a `.github/` dir exists.
     if need_github_check {
-        let gh_tree: Vec<Value> = client
-            .get(
-                &format!("/projects/{project_id}/repository/tree"),
-                &[("path", ".github"), ("per_page", "100")],
-            )
-            .await
-            .or_default_logged();
+        let gh_tree = src.tree(".github", 100).await;
         if gh_tree
             .iter()
             .any(|e| e["name"].as_str() == Some("copilot-instructions.md"))
@@ -123,13 +190,7 @@ pub(super) async fn scan_repo(
 
     // 2. .claude directory contents
     if has_claude_dir {
-        let claude_tree: Vec<Value> = client
-            .get(
-                &format!("/projects/{project_id}/repository/tree"),
-                &[("path", ".claude"), ("per_page", "100")],
-            )
-            .await
-            .or_default_logged();
+        let claude_tree = src.tree(".claude", 100).await;
 
         let mut has_agents = false;
         let mut has_skills = false;
@@ -149,32 +210,21 @@ pub(super) async fn scan_repo(
         }
 
         if has_agents {
-            m.agents_count = count_md_files(client, project_id, ".claude/agents", "100").await;
+            m.agents_count = count_md_files(src, ".claude/agents", 100).await;
         }
         if has_skills {
-            m.skills_count = count_skills(client, project_id).await;
+            m.skills_count = count_skills(src).await;
         }
     }
 
     // 3. ADR practice — 404 is normal (no docs/adr dir), treated as 0
     if need_docs_check {
-        m.adr_count = count_md_files(client, project_id, "docs/adr", "20").await;
+        m.adr_count = count_md_files(src, "docs/adr", 20).await;
     }
 
     // 4. CLAUDE.md size (quality check)
     if m.claude_md {
-        let ref_name = if default_branch.is_empty() {
-            "HEAD"
-        } else {
-            default_branch
-        };
-        let file: Option<Value> = client
-            .get(
-                &format!("/projects/{project_id}/repository/files/CLAUDE.md"),
-                &[("ref", ref_name)],
-            )
-            .await
-            .ok();
+        let file = src.file("CLAUDE.md", default_branch).await;
         m.claude_md_size = file.as_ref().and_then(|f| f["size"].as_u64()).unwrap_or(0);
         // The response already carries the content: count lines at no extra request.
         m.claude_md_lines = file
@@ -186,29 +236,20 @@ pub(super) async fn scan_repo(
 
     // 4b. Committed MCP config: a literal credential there is a published secret.
     if m.mcp_json {
-        let ref_name = if default_branch.is_empty() {
-            "HEAD"
-        } else {
-            default_branch
-        };
-        let raw = client
-            .get_text(
-                &format!("/projects/{project_id}/repository/files/.mcp.json/raw"),
-                &[("ref", ref_name)],
-            )
-            .await;
-        m.mcp_json_inline_secret = raw.is_ok_and(|text| mcp_json_inline_secret(&text));
+        m.mcp_json_inline_secret = src
+            .file(".mcp.json", default_branch)
+            .await
+            .and_then(|f| crate::tools::encoding::file_text(&f).ok())
+            .is_some_and(|text| mcp_json_inline_secret(&text));
     }
 
     // 5. AI commit usage across ALL branches (one page is enough). Feature branches
     // carry trailers that squash-merge strips from the default branch.
-    let commits: Vec<Value> = client
-        .get(
-            &format!("/projects/{project_id}/repository/commits"),
-            &[("since", since), ("per_page", "100"), ("all", "true")],
-        )
-        .await
-        .or_default_logged();
+    let commits = by_author(
+        src.commits(&[("since", since), ("per_page", "100"), ("all", "true")])
+            .await,
+        author,
+    );
 
     m.total_commits = commits.len();
     m.ai_commits = count_ai_commits(&commits);
@@ -234,36 +275,27 @@ pub(super) async fn scan_repo(
     // 5b. Default-branch-only recount — detects squash-hidden usage. Only worth a
     // call when all-branch trailers exist at all.
     if m.ai_commits > 0 {
-        let default_commits: Vec<Value> = client
-            .get(
-                &format!("/projects/{project_id}/repository/commits"),
-                &[("since", since), ("per_page", "100")],
-            )
-            .await
-            .or_default_logged();
+        let default_commits = by_author(
+            src.commits(&[("since", since), ("per_page", "100")]).await,
+            author,
+        );
         m.ai_commits_default = count_ai_commits(&default_commits);
     }
 
     // 6. Agent activity without attribution: recent commits touching .tasks / .claude.
     // Only queried for repos that have the marker — no extra calls for unmarked repos.
     if m.tasks_dir {
-        m.tasks_recent_commits = count_path_commits(client, project_id, ".tasks", since).await;
+        m.tasks_recent_commits = count_path_commits(src, ".tasks", since).await;
     }
     if has_claude_dir {
-        m.claude_recent_commits = count_path_commits(client, project_id, ".claude", since).await;
+        m.claude_recent_commits = count_path_commits(src, ".claude", since).await;
     }
 
     // 7. Branch radar: AI-named feature branches = in-flight work, even before any
     // config lands on the default branch. sort=updated_desc so recently active
     // branches land in the first page — alphabetical default buried real hits
     // below the per_page cutoff on branch-heavy repos.
-    let branches: Vec<Value> = client
-        .get(
-            &format!("/projects/{project_id}/repository/branches"),
-            &[("per_page", "100"), ("sort", "updated_desc")],
-        )
-        .await
-        .or_default_logged();
+    let branches = src.branches().await;
     m.branch_hits = branches
         .iter()
         .filter_map(|b| b["name"].as_str())
@@ -275,17 +307,7 @@ pub(super) async fn scan_repo(
     // 8. MR description scan — the most reliable usage signal: GitLab squash drops
     // commit trailers, but MR descriptions survive. Only for repos with any signal.
     if m.has_any_marker() || !m.branch_hits.is_empty() {
-        let mrs: Vec<Value> = client
-            .get(
-                &format!("/projects/{project_id}/merge_requests"),
-                &[
-                    ("updated_after", since),
-                    ("state", "all"),
-                    ("per_page", "50"),
-                ],
-            )
-            .await
-            .or_default_logged();
+        let mrs = by_author(src.mrs(since).await, author);
         m.total_mr_count = mrs.len();
         m.ai_mr_count = mrs
             .iter()
@@ -296,18 +318,14 @@ pub(super) async fn scan_repo(
 
     // 9. ADR cadence — is the decision log alive or a one-time import?
     if m.adr_count > 0 {
-        m.adr_recent_commits = count_path_commits(client, project_id, "docs/adr", since).await;
+        m.adr_recent_commits = count_path_commits(src, "docs/adr", since).await;
     }
 
     // 10. Config staleness — last commit ever touching CLAUDE.md (no since filter).
     if m.claude_md {
-        let touches: Vec<Value> = client
-            .get(
-                &format!("/projects/{project_id}/repository/commits"),
-                &[("path", "CLAUDE.md"), ("per_page", "1")],
-            )
-            .await
-            .or_default_logged();
+        let touches = src
+            .commits(&[("path", "CLAUDE.md"), ("per_page", "1")])
+            .await;
         m.claude_md_last_touch = touches
             .first()
             .and_then(|c| c["created_at"].as_str())
@@ -328,20 +346,10 @@ pub(super) async fn scan_repo(
 }
 
 /// Count commits touching `path` since the window start. Returns 0 on any error.
-pub(super) async fn count_path_commits(
-    client: &GitLabClient,
-    project_id: u64,
-    path: &str,
-    since: &str,
-) -> usize {
-    let commits: Vec<Value> = client
-        .get(
-            &format!("/projects/{project_id}/repository/commits"),
-            &[("path", path), ("since", since), ("per_page", "20")],
-        )
+pub(super) async fn count_path_commits(src: &Source<'_>, path: &str, since: &str) -> usize {
+    src.commits(&[("path", path), ("since", since), ("per_page", "20")])
         .await
-        .or_default_logged();
-    commits.len()
+        .len()
 }
 
 /// Scan a GitLab group: list projects, skip dormant repos, detect AI adoption
@@ -351,6 +359,7 @@ pub(crate) async fn scan_group(
     group_path: &str,
     days: u32,
     dormant_days: u32,
+    author: Option<&str>,
 ) -> Result<AdoptionScan> {
     let encoded = urlencoding::encode(group_path);
 
@@ -388,7 +397,7 @@ pub(crate) async fn scan_group(
 
     if projects.is_empty() {
         return Ok(AdoptionScan {
-            group: group_path.to_string(),
+            group: scan_label(group_path, author),
             days,
             dormant_days,
             active: Vec::new(),
@@ -396,10 +405,7 @@ pub(crate) async fn scan_group(
         });
     }
 
-    let dormant_cutoff = chrono::Utc::now() - chrono::Duration::days(dormant_days as i64);
-    let since = (chrono::Utc::now() - chrono::Duration::days(days as i64))
-        .format("%Y-%m-%dT00:00:00Z")
-        .to_string();
+    let since = window_start(days);
 
     // Extract metadata, skip dormant repos (saves ~5 API calls per repo)
     struct ProjectMeta {
@@ -419,10 +425,7 @@ pub(crate) async fn scan_group(
             None => continue,
         };
         let path = p["path_with_namespace"].as_str().unwrap_or("?").to_string();
-        let last_activity = p["last_activity_at"]
-            .as_str()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
-        let is_dormant = last_activity.map(|dt| dt < dormant_cutoff).unwrap_or(false);
+        let is_dormant = is_dormant(p["last_activity_at"].as_str().unwrap_or(""), dormant_days);
         let last_activity_date: String = p["last_activity_at"]
             .as_str()
             .map(|s| s.chars().take(10).collect())
@@ -460,7 +463,8 @@ pub(crate) async fn scan_group(
                 let web_url = meta.web_url.clone();
                 let since = since.clone();
                 async move {
-                    let markers = scan_repo(&client, id, &default_branch, &since).await;
+                    let src = Source::GitLab(&client, id);
+                    let markers = scan_repo(&src, &default_branch, &since, author).await;
                     RepoResult {
                         team: team_of(&path),
                         path,
@@ -476,7 +480,7 @@ pub(crate) async fn scan_group(
     }
 
     Ok(AdoptionScan {
-        group: group_path.to_string(),
+        group: scan_label(group_path, author),
         days,
         dormant_days,
         active: results,
@@ -484,28 +488,93 @@ pub(crate) async fn scan_group(
     })
 }
 
-/// Scan a GitLab group for AI-assisted development adoption markers and
-/// return a per-team scorecard.
+/// Start of the scan window, `days` back, at midnight UTC.
+pub(super) fn window_start(days: u32) -> String {
+    (chrono::Utc::now() - chrono::Duration::days(days as i64))
+        .format("%Y-%m-%dT00:00:00Z")
+        .to_string()
+}
+
+/// True when the last activity (RFC 3339) is older than `dormant_days`; unknown is active.
+pub(super) fn is_dormant(last_activity: &str, dormant_days: u32) -> bool {
+    let cutoff = chrono::Utc::now() - chrono::Duration::days(dormant_days as i64);
+    chrono::DateTime::parse_from_rfc3339(last_activity).is_ok_and(|dt| dt < cutoff)
+}
+
+/// Report title: the scanned path, plus the author filter when one is set.
+pub(super) fn scan_label(target: &str, author: Option<&str>) -> String {
+    match author {
+        Some(a) => format!("{target} (author: {a})"),
+        None => target.to_string(),
+    }
+}
+
+/// Keep commits or MRs by one person: a case-insensitive match on the author's
+/// name, email or username. No filter keeps everything.
+pub(crate) fn by_author(items: Vec<Value>, author: Option<&str>) -> Vec<Value> {
+    let Some(who) = author.map(str::to_lowercase).filter(|w| !w.is_empty()) else {
+        return items;
+    };
+    items
+        .into_iter()
+        .filter(|v| {
+            [
+                &v["author_name"],
+                &v["author_email"],
+                &v["author_username"],
+                &v["author"]["username"],
+                &v["author"]["name"],
+            ]
+            .iter()
+            .filter_map(|f| f.as_str())
+            .any(|f| f.to_lowercase().contains(&who))
+        })
+        .collect()
+}
+
+/// A GitHub repository link (ADR 094) or a GitLab group/project path.
+async fn scan_target(
+    client: Option<&GitLabClient>,
+    target: &str,
+    days: u32,
+    dormant_days: u32,
+    author: Option<&str>,
+) -> Result<AdoptionScan> {
+    match github_repo(target) {
+        Some(repo) => scan_github(&repo, days, dormant_days, author).await,
+        None => {
+            let client =
+                client.ok_or_else(|| Error::user_input("no GitLab instance configured"))?;
+            scan_group(client, target, days, dormant_days, author).await
+        }
+    }
+}
+
+/// Scan a GitLab group or project, or a GitHub repository link, for AI-assisted
+/// development adoption markers and return a per-team scorecard. `client` is
+/// needed only for GitLab.
 pub async fn get_ai_adoption(
-    client: &GitLabClient,
-    group_path: &str,
+    client: Option<&GitLabClient>,
+    target: &str,
     days: u32,
     dormant_days: u32,
     summary_only: bool,
+    author: Option<&str>,
 ) -> Result<String> {
-    let scan = scan_group(client, group_path, days, dormant_days).await?;
+    let scan = scan_target(client, target, days, dormant_days, author).await?;
     Ok(render_ai_adoption(summary_only, scan))
 }
 
-/// Generate a townhall-ready HTML AI adoption report for a GitLab group:
-/// level funnel, per-team scorecard, trajectories, in-flight pipeline,
-/// quality flags, and recommendations. Dark theme, print/PDF-friendly.
+/// Generate a townhall-ready HTML AI adoption report for a GitLab group or
+/// project, or a GitHub repository link: level funnel, per-team scorecard,
+/// trajectories, in-flight pipeline, quality flags, and recommendations.
 pub async fn generate_ai_adoption_report(
-    client: &GitLabClient,
-    group_path: &str,
+    client: Option<&GitLabClient>,
+    target: &str,
     days: u32,
     dormant_days: u32,
+    author: Option<&str>,
 ) -> Result<String> {
-    let scan = scan_group(client, group_path, days, dormant_days).await?;
+    let scan = scan_target(client, target, days, dormant_days, author).await?;
     Ok(render_ai_adoption_html(scan))
 }

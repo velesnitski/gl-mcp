@@ -1,6 +1,6 @@
 //! AI-assisted development adoption scanner.
 //!
-//! Scans a GitLab group's repos for AI tooling markers (CLAUDE.md, .claude/agents,
+//! Scans a GitLab group's repos — or one GitHub repository (ADR 094) — for AI tooling markers (CLAUDE.md, .claude/agents,
 //! skills, MCP configs, ADR practice, AI co-authored commits) and produces a
 //! per-team adoption scorecard with levels L0-L3 and quality flags.
 
@@ -480,10 +480,13 @@ const ADOPTION_PRINT_CSS: &str =
 mod tests;
 
 mod fetch;
+mod github;
 mod logic;
 mod render;
 mod render2;
 pub use self::fetch::*;
+pub use self::github::github_repo;
+use self::github::{GitHub, scan_github};
 pub(crate) use self::logic::*;
 pub(crate) use self::render::*;
 use self::render2::*;
