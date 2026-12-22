@@ -62,3 +62,21 @@ namespace without the repo name, with the row count. A value found in several
 groups sits under "several groups". Which rows are shown, and their order within a
 group, do not change; groups follow the order of their first row, so the most
 severe group still comes first. No team list is kept: the group path is the owner.
+
+## Addendum (2.23.0): variables set on groups
+
+Only project variables were read, so a secret set on a group, which every project
+below it inherits, was invisible although it reaches the most pipelines.
+
+- The groups are the namespaces above the scanned projects, so no extra selection or
+  listing is needed. Each is read once and goes through the same check.
+- A group is listed as `group/*`; no project path can end like that. The same value
+  on a group and on a project stays one secret in several places.
+- Listing group variables usually needs Owner on the group. A refusal or an outage is
+  reported as not checked, and earlier findings carry over. A 404 is a personal
+  namespace, not a group, and is left out.
+- Variables are read page by page, up to 1000 per project or group; before, only the
+  first 100 were seen.
+- Instance-level variables need an administrator token and are still not read.
+
+The first run after the upgrade can list existing group secrets as new.

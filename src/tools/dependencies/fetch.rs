@@ -94,6 +94,12 @@ async fn walk_tree(client: &GitLabClient, enc: &str) -> Result<(Vec<Value>, bool
     Ok((out, partial))
 }
 
+fn unmasked(vars: &[Value]) -> Vec<super::super::security::VarHit> {
+    vars.iter()
+        .filter_map(super::super::security::unmasked_secret)
+        .collect()
+}
+
 pub(super) async fn scan_repo(
     client: &GitLabClient,
     path: &str,
@@ -111,18 +117,10 @@ pub(super) async fn scan_repo(
         tree_partial,
         ..Default::default()
     };
-    scan.variables = client
-        .get::<Vec<Value>>(
-            &format!("/projects/{enc}/variables"),
-            &[("per_page", "100")],
-        )
+    scan.variables = super::super::security::ci_variables(client, "projects", path)
         .await
         .ok()
-        .map(|vars| {
-            vars.iter()
-                .filter_map(super::super::security::unmasked_secret)
-                .collect()
-        });
+        .map(|vars| unmasked(&vars));
     let mut infra_files: Vec<(String, infra::InfraKind)> = blobs
         .iter()
         .filter_map(|b| infra::infra_kind(b).map(|k| (b.clone(), k)))
@@ -615,6 +613,16 @@ pub(crate) async fn collect_audit(
         });
     }
     let (infra, infra_warning, platform) = collect_infra(client, &scans).await?;
+    let group_scans =
+        super::super::security::group_variables(client, scans.iter().map(|s| s.path.as_str()))
+            .await
+            .into_iter()
+            .map(|(path, vars)| RepoScan {
+                path,
+                variables: vars.map(|v| unmasked(&v)),
+                ..Default::default()
+            })
+            .collect();
     Ok(Audit {
         last_activity,
         scope,
@@ -622,6 +630,7 @@ pub(crate) async fn collect_audit(
         total_repos,
         unique_deps: unique.len(),
         scans,
+        group_scans,
         findings,
         infra,
         platform,

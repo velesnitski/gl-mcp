@@ -75,8 +75,8 @@ pub(crate) fn items_from_infra(
         .collect()
 }
 
-pub(crate) fn items_from_unmasked_variables(
-    scans: &[super::super::dependencies::RepoScan],
+pub(crate) fn items_from_unmasked_variables<'a>(
+    scans: impl IntoIterator<Item = &'a super::super::dependencies::RepoScan>,
     today: &str,
 ) -> Vec<Item> {
     use super::super::security::VarKind;
@@ -113,7 +113,9 @@ pub(crate) fn items_from_unmasked_variables(
 
 /// Group unmasked variables by value within this run, key material first, then the
 /// most copied. Without a readable value (fingerprint 0) nothing is merged.
-pub(crate) fn variable_groups(scans: &[super::super::dependencies::RepoScan]) -> Vec<VarGroup> {
+pub(crate) fn variable_groups<'a>(
+    scans: impl IntoIterator<Item = &'a super::super::dependencies::RepoScan>,
+) -> Vec<VarGroup> {
     use super::super::security::VarKind;
     let mut groups: Vec<(Option<u64>, VarGroup)> = Vec::new();
     for s in scans {
@@ -578,7 +580,7 @@ pub(super) fn ci_variables_section(groups: &[VarGroup], g: &str) -> String {
         .filter(|v| v.places.iter().any(|p| !p.2))
         .count();
     let mut h = format!(
-        r#"<h2 style="{H2}">Secrets in CI/CD variables, not masked</h2><div style="{MUTED};margin-bottom:8px">{} distinct values in {places} variables; {unprotected} of them readable from unprotected branches. These are stored correctly — not in the repository — but a job that prints one writes it into the log in full. Masking keeps a value out of job logs; protection keeps it away from pipelines on unprotected branches, which is what stops any developer branch from reading it. One value in several projects is one secret.</div><table style="width:100%;border-collapse:collapse"><tr><th style="{TH}">State</th><th style="{TH}">Name</th><th style="{TH}">Stored in</th></tr>"#,
+        r#"<h2 style="{H2}">Secrets in CI/CD variables, not masked</h2><div style="{MUTED};margin-bottom:8px">{} distinct values in {places} variables; {unprotected} of them readable from unprotected branches. These are stored correctly — not in the repository — but a job that prints one writes it into the log in full. Masking keeps a value out of job logs; protection keeps it away from pipelines on unprotected branches, which is what stops any developer branch from reading it. One value in several places is one secret; <code>group/*</code> is set on the group and inherited by every project in it.</div><table style="width:100%;border-collapse:collapse"><tr><th style="{TH}">State</th><th style="{TH}">Name</th><th style="{TH}">Stored in</th></tr>"#,
         groups.len()
     );
     let mut rows: Vec<(String, String)> = Vec::new();
@@ -613,7 +615,7 @@ pub(super) fn ci_variables_section(groups: &[VarGroup], g: &str) -> String {
             where_.push(format!("and {} more", v.places.len() - 6));
         }
         let copies = if v.places.len() > 1 {
-            format!(r#" · same value in {} projects"#, v.places.len())
+            format!(r#" · same value in {} places"#, v.places.len())
         } else {
             String::new()
         };

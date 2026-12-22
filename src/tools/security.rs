@@ -360,6 +360,75 @@ pub(crate) fn secret_findings(
 /// Local includes followed from the root CI file, at most this many.
 const MAX_CI_INCLUDES: usize = 10;
 
+/// Marks a group in a repository list: `acme/web/*` holds what is set on the group
+/// `acme/web` and inherited by every project in it. No project path can end like it.
+pub(crate) const GROUP_SUFFIX: &str = "/*";
+
+/// Pages of 100 variables read per project or group.
+const MAX_VARIABLE_PAGES: usize = 10;
+
+/// Every CI/CD variable of one project or group (`kind`: "projects" or "groups").
+pub(crate) async fn ci_variables(
+    client: &GitLabClient,
+    kind: &str,
+    path: &str,
+) -> Result<Vec<Value>> {
+    let url = format!("/{kind}/{}/variables", urlencoding::encode(path));
+    let mut all = Vec::new();
+    for page in 1..=MAX_VARIABLE_PAGES {
+        let page = page.to_string();
+        let batch: Vec<Value> = client
+            .get(&url, &[("per_page", "100"), ("page", &page)])
+            .await?;
+        let last = batch.len() < 100;
+        all.extend(batch);
+        if last {
+            break;
+        }
+    }
+    Ok(all)
+}
+
+/// Every group above the given projects: their variables are inherited, so they
+/// count wherever a project's own do.
+pub(crate) fn ancestor_groups<'a>(
+    projects: impl IntoIterator<Item = &'a str>,
+) -> std::collections::BTreeSet<String> {
+    projects
+        .into_iter()
+        .flat_map(|p| p.match_indices('/').map(move |(i, _)| p[..i].to_string()))
+        .collect()
+}
+
+/// Variables set on the groups above `projects`, as (`group/*`, variables). `None`
+/// when a group's could not be read: not checked, never "clean". A namespace that is
+/// not a group (a personal one) answers 404 and is left out.
+pub(crate) async fn group_variables<'a>(
+    client: &GitLabClient,
+    projects: impl IntoIterator<Item = &'a str>,
+) -> Vec<(String, Option<Vec<Value>>)> {
+    let groups: Vec<String> = ancestor_groups(projects).into_iter().collect();
+    let mut out = Vec::new();
+    for chunk in groups.chunks(8) {
+        let got =
+            futures::future::join_all(chunk.iter().map(|g| ci_variables(client, "groups", g)))
+                .await;
+        for (g, r) in chunk.iter().zip(got) {
+            let vars = match r {
+                Ok(v) => Some(v),
+                Err(crate::error::Error::GitLab { status, .. })
+                    if status == reqwest::StatusCode::NOT_FOUND =>
+                {
+                    continue;
+                }
+                Err(_) => None,
+            };
+            out.push((format!("{g}{GROUP_SUFFIX}"), vars));
+        }
+    }
+    out
+}
+
 /// One project's audit: its findings, and whether its CI variables could be read.
 struct ProjectAudit {
     findings: Vec<Finding>,
@@ -377,13 +446,7 @@ async fn audit_project(client: &GitLabClient, path: &str) -> Result<ProjectAudit
     let enc = urlencoding::encode(path);
     let mut findings = Vec::new();
 
-    let vars: Option<Vec<Value>> = match client
-        .get(
-            &format!("/projects/{enc}/variables"),
-            &[("per_page", "100")],
-        )
-        .await
-    {
+    let vars = match ci_variables(client, "projects", path).await {
         Ok(v) => Some(v),
         Err(e) if e.is_user_error() => None,
         Err(e) => return Err(e),
@@ -455,7 +518,7 @@ pub async fn audit_ci_security(
     } = super::dependencies::resolve_targets(client, project_id, group_path, max_projects).await?;
 
     let mut all: Vec<Finding> = Vec::new();
-    let mut unreadable_vars: Vec<&str> = Vec::new();
+    let mut unreadable_vars: Vec<String> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
     let mut fan = crate::error::FanOut::default();
     for chunk in targets.chunks(8) {
@@ -465,7 +528,7 @@ pub async fn audit_ci_security(
         for (path, result) in futures::future::join_all(futs).await {
             if let Some(audit) = fan.take(result) {
                 if !audit.variables_readable {
-                    unreadable_vars.push(path);
+                    unreadable_vars.push(path.to_string());
                 }
                 all.extend(audit.findings);
                 skipped.extend(
@@ -478,6 +541,18 @@ pub async fn audit_ci_security(
         }
     }
     let warning = fan.finish("project audits")?.unwrap_or_default();
+    for (group, vars) in group_variables(client, targets.iter().map(String::as_str)).await {
+        let Some(vars) = vars else {
+            unreadable_vars.push(group);
+            continue;
+        };
+        all.extend(audit_variables(&group, &vars));
+        skipped.extend(
+            vars.iter()
+                .filter_map(skipped_by_value)
+                .map(|(k, why)| format!("{group} → {k} ({why})")),
+        );
+    }
 
     let mut report = render_audit_report(&scope_label, targets.len(), total_repos, all);
     if !skipped.is_empty() {
@@ -490,7 +565,7 @@ pub async fn audit_ci_security(
     if !unreadable_vars.is_empty() {
         let _ = write!(
             report,
-            "\n\n⚠️ CI variables not readable (needs Maintainer), so not audited: {}",
+            "\n\n⚠️ CI variables not readable (needs Maintainer on a project, Owner on a group), so not audited: {}",
             unreadable_vars.join(", ")
         );
     }

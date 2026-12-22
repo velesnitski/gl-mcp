@@ -219,10 +219,9 @@ impl<'a> ReportMeta<'a> {
             declared_only,
             infra_files: audit.scans.iter().map(|s| s.infra_files).sum(),
             ci_files: audit.scans.iter().map(|s| s.ci_files).sum(),
-            ci_variables: variable_groups(&audit.scans),
+            ci_variables: variable_groups(audit.variable_scans()),
             variables_unreadable: audit
-                .scans
-                .iter()
+                .variable_scans()
                 .filter(|s| s.variables.is_none())
                 .map(|s| s.path.clone())
                 .collect(),

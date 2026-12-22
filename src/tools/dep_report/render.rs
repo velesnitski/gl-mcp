@@ -379,9 +379,15 @@ pub(crate) fn render_ci_email(meta: &ReportMeta, d: &Diff) -> String {
         h.push_str(&ci_variables_section(&meta.ci_variables, g));
     }
     if !meta.variables_unreadable.is_empty() {
+        let groups = meta
+            .variables_unreadable
+            .iter()
+            .filter(|p| p.ends_with(super::super::security::GROUP_SUFFIX))
+            .count();
         h.push_str(&format!(
-            r#"<div style="{MUTED};margin-top:8px">CI/CD variables of {} repos could not be read (the token needs the Maintainer role there): not checked.</div>"#,
-            meta.variables_unreadable.len()
+            r#"<div style="{MUTED};margin-top:8px">CI/CD variables of {} repos and {} groups could not be read (the token needs Maintainer on a repo, Owner on a group): not checked.</div>"#,
+            meta.variables_unreadable.len() - groups,
+            groups
         ));
     }
     h.push_str(&format!(

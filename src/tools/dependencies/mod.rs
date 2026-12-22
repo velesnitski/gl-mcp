@@ -424,6 +424,8 @@ pub(crate) struct Audit {
     pub name: String,
     pub total_repos: usize,
     pub scans: Vec<RepoScan>,
+    /// The groups above those repositories, path `group/*`: only `variables` is set.
+    pub group_scans: Vec<RepoScan>,
     pub unique_deps: usize,
     pub findings: Vec<PackageFinding>,
     /// End-of-life findings: base images, platform versions, the GitLab instance.
@@ -435,6 +437,13 @@ pub(crate) struct Audit {
     pub last_activity: BTreeMap<String, String>,
     /// Partial-failure notes (some repos or advisories could not be fetched).
     pub warnings: String,
+}
+
+impl Audit {
+    /// Everything that can hold CI/CD variables: repositories, then their groups.
+    pub(crate) fn variable_scans(&self) -> impl Iterator<Item = &RepoScan> {
+        self.scans.iter().chain(&self.group_scans)
+    }
 }
 
 /// Platform pseudo-repositories: findings about the GitLab instance and its

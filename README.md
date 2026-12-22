@@ -439,7 +439,7 @@ Its subject has the same three forms as the dependency one (`baseline`,
 `N new live`, `nothing new live`), so a mid-week job can send it only when a new
 live one appears.
 
-The same email lists **secret CI/CD variables that are not masked** (ADR 080):
+The same email lists **secret CI/CD variables that are not masked**, set on a project or on a group above it (ADR 080):
 stored correctly, outside the repository, but printed in full if a job echoes one.
 The check looks at each value without keeping it (references, booleans, paths and
 empty values are skipped; multi-line values are key material for a file-type

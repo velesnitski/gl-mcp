@@ -25,10 +25,11 @@ pub(super) async fn drop_retired(
     let mut groups: BTreeMap<String, bool> = BTreeMap::new();
     let mut retired = BTreeMap::new();
     for repo in candidates {
-        let project = match client
-            .get::<serde_json::Value>(&format!("/projects/{}", urlencoding::encode(&repo)), &[])
-            .await
-        {
+        let url = match repo.strip_suffix(super::super::security::GROUP_SUFFIX) {
+            Some(group) => format!("/groups/{}", urlencoding::encode(group)),
+            None => format!("/projects/{}", urlencoding::encode(&repo)),
+        };
+        let project = match client.get::<serde_json::Value>(&url, &[]).await {
             Ok(v) => Some(v),
             Err(crate::error::Error::GitLab { status, .. })
                 if status == reqwest::StatusCode::NOT_FOUND =>
@@ -106,17 +107,16 @@ pub async fn weekly_report(
     }
     // Never-rescanned repositories would otherwise carry forever (ADR 083).
     let mut prev: Vec<&mut Snapshot> = previous.iter_mut().chain(ci_previous.iter_mut()).collect();
-    drop_retired(client, &mut prev, &scanned).await;
+    let ci_scanned: BTreeSet<String> = audit.variable_scans().map(|s| s.path.clone()).collect();
+    drop_retired(client, &mut prev, &(&scanned | &ci_scanned)).await;
     let mut items = items_from(&audit.findings, today);
     items.extend(items_from_infra(&audit.infra, today));
-    let ci_scanned: BTreeSet<String> = audit.scans.iter().map(|s| s.path.clone()).collect();
     let mut ci_items = items_from_ci_exposure(&audit.scans, today);
-    ci_items.extend(items_from_unmasked_variables(&audit.scans, today));
+    ci_items.extend(items_from_unmasked_variables(audit.variable_scans(), today));
     // A repository whose variables could not be read this run is not rescanned for
     // them: its variable items carry over instead of reading as fixed.
     let unread: BTreeSet<&str> = audit
-        .scans
-        .iter()
+        .variable_scans()
         .filter(|s| s.variables.is_none())
         .map(|s| s.path.as_str())
         .collect();

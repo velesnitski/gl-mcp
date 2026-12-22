@@ -17,6 +17,19 @@ fn respond(method: &str, path: &str, body: &str) -> (u16, String) {
         .find_map(|kv| kv.strip_prefix("page="))
         .and_then(|v| v.parse::<u32>().ok())
         .unwrap_or(1);
+    // Group variables: a full first page of masked ones, the unmasked one on page 2.
+    if p.ends_with("/groups/acme/variables") {
+        let var = |key: String, masked: bool| json!({"key": key, "value": "dn5".repeat(10), "masked": masked});
+        let vars: Vec<Value> = match page {
+            1 => (0..100).map(|i| var(format!("TOKEN_{i}"), true)).collect(),
+            2 => vec![var("DEPLOY_TOKEN".into(), false)],
+            _ => Vec::new(),
+        };
+        return (200, Value::Array(vars).to_string());
+    }
+    if p.ends_with("/groups/locked/variables") {
+        return (403, r#"{"message":"403 Forbidden"}"#.into());
+    }
     if page > 1 {
         return (200, "[]".into());
     }
@@ -169,9 +182,36 @@ async fn concurrent_scan_matches_target_order_and_is_deterministic() {
         REPOS,
         "one vulnerable package per repo; the shared one is clean"
     );
+    let inherited: Vec<(&str, usize)> = first
+        .group_scans
+        .iter()
+        .map(|s| (s.path.as_str(), s.variables.as_ref().map_or(0, Vec::len)))
+        .collect();
+    assert_eq!(
+        inherited,
+        vec![("acme/*", 1)],
+        "the group's variables are read past page 1"
+    );
     assert_eq!(
         format!("{:?}", first.findings),
         format!("{:?}", second.findings),
         "identical run to run"
+    );
+}
+
+#[tokio::test]
+async fn unreadable_group_variables_are_not_checked_and_personal_namespaces_are_skipped() {
+    let inst = crate::config::GitLabInstance {
+        name: "t".into(),
+        url: fake_server(),
+        token: "t".into(),
+    };
+    let client = GitLabClient::new(&inst).unwrap();
+    let got = crate::tools::security::group_variables(&client, ["locked/x", "person/y"]).await;
+    let got: Vec<(&str, bool)> = got.iter().map(|(p, v)| (p.as_str(), v.is_some())).collect();
+    assert_eq!(
+        got,
+        vec![("locked/*", false)],
+        "403 is unread, 404 is no group"
     );
 }

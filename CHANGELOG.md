@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-22
+
+### Added
+
+- The CI security audit and the CI email read variables set on groups, which every
+  project below inherits, and list them as `group/*`. Groups the token cannot read
+  are named as not checked. (ADR 080 addendum)
+
+### Fixed
+
+- Projects with more than 100 CI/CD variables are read in full. (ADR 080 addendum)
+
 ## [2.22.1] - 2026-12-22
 
 ### Changed

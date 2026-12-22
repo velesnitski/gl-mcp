@@ -686,7 +686,7 @@ fn ci_email_lists_unmasked_variables_grouped_by_value() {
     ];
     let mut m = meta("2024-10-21");
     m.ci_variables = variable_groups(&scans);
-    m.variables_unreadable = vec!["acme/legacy".into()];
+    m.variables_unreadable = vec!["acme/legacy".into(), "acme/web/*".into()];
     assert_eq!(
         m.ci_variables.len(),
         1,
@@ -703,8 +703,8 @@ fn ci_email_lists_unmasked_variables_grouped_by_value() {
     assert!(html.contains(
         "1 distinct values in 2 variables; 1 of them readable from unprotected branches"
     ));
-    assert!(html.contains("same value in 2 projects") && html.contains("web (unprotected)"));
-    assert!(html.contains("variables of 1 repos could not be read"));
+    assert!(html.contains("same value in 2 places") && html.contains("web (unprotected)"));
+    assert!(html.contains("variables of 1 repos and 1 groups could not be read"));
     assert!(!html.contains(&token), "no value reaches the email");
 }
 
@@ -837,4 +837,37 @@ fn ci_tables_group_rows_by_owning_group() {
     assert!(at("acme/api <span") < at("API_ONE"));
     assert!(at("several groups") < at("SHARED"));
     assert!(html.contains("· 2</span>"), "web holds two rows");
+}
+
+#[test]
+fn group_variables_merge_with_the_projects_that_inherit_them() {
+    use super::super::security::{ancestor_groups, unmasked_secret};
+    let groups: Vec<String> = ancestor_groups(["acme/web/shop", "acme/api"])
+        .into_iter()
+        .collect();
+    assert_eq!(groups, vec!["acme", "acme/web"]);
+    let v = serde_json::json!({"key": "DEPLOY_TOKEN", "value": "dn5".repeat(10), "masked": false});
+    let scan = |path: &str| super::super::dependencies::RepoScan {
+        path: path.into(),
+        variables: Some(unmasked_secret(&v).into_iter().collect()),
+        ..Default::default()
+    };
+    let audit = super::super::dependencies::Audit {
+        scans: vec![scan("acme/web/shop")],
+        group_scans: vec![scan("acme/web/*")],
+        ..Default::default()
+    };
+    let merged = variable_groups(audit.variable_scans());
+    assert_eq!(
+        merged.len(),
+        1,
+        "same value on group and project is one secret"
+    );
+    assert_eq!(owner_group("acme/web/*", ""), "acme/web");
+    let html = ci_variables_section(&merged, "");
+    assert!(html.contains("acme/web/*") && html.contains("same value in 2 places"));
+    assert_eq!(
+        items_from_unmasked_variables(audit.variable_scans(), "2024-10-21").len(),
+        2
+    );
 }
