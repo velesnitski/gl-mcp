@@ -51,3 +51,14 @@ also act on.
 - Fewer false positives, and a severity that matches what fixing it takes.
 - Key material in an unmasked variable counts as a new live finding and so trips
   the mid-week CI email; ordinary unmasked secrets do not.
+
+## Addendum (2.22.1): rows grouped by owning group
+
+The CI email is one list for the whole instance, and a lead reading it could not
+tell at a glance which rows were theirs: a table forwarded to one team read as that
+team's findings. Both CI tables (credentials written into CI files, unmasked
+variables) now show their rows under a heading per owning group, the repository's
+namespace without the repo name, with the row count. A value found in several
+groups sits under "several groups". Which rows are shown, and their order within a
+group, do not change; groups follow the order of their first row, so the most
+severe group still comes first. No team list is kept: the group path is the owner.

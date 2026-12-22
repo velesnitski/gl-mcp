@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.22.1] - 2026-12-22
+
+### Changed
+
+- The CI email shows credentials and unmasked variables under a heading per owning
+  group, so each team finds its own rows. (ADR 080 addendum)
+
 ## [2.22.0] - 2026-12-22
 
 ### Added

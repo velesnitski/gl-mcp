@@ -449,6 +449,54 @@ pub(super) fn list_short(names: &[String], group: &str, limit: usize) -> String 
     }
 }
 
+/// Owning group of a repository: its namespace without the repo name, relative to the
+/// report scope (`acme/web/shop` → `acme/web`). A repo directly in the scope is `(top)`.
+pub(super) fn owner_group(repo: &str, scope_group: &str) -> String {
+    match short_repo(repo, scope_group).rsplit_once('/') {
+        Some((ns, _)) => ns.to_string(),
+        None => "(top)".to_string(),
+    }
+}
+
+/// The owning group of a row whose places may span groups.
+fn row_group<'a>(repos: impl Iterator<Item = &'a str>, g: &str) -> String {
+    let set: BTreeSet<String> = repos.map(|r| owner_group(r, g)).collect();
+    if set.len() == 1 {
+        set.into_iter().next().unwrap_or_default()
+    } else {
+        "several groups".to_string()
+    }
+}
+
+/// Table rows under a heading row per owning group, so each team finds its own.
+/// Groups keep the order of their first row (the table's severity order); rows keep
+/// theirs within a group.
+fn grouped_rows(rows: Vec<(String, String)>) -> String {
+    let mut order: Vec<String> = Vec::new();
+    for (grp, _) in &rows {
+        if !order.contains(grp) {
+            order.push(grp.clone());
+        }
+    }
+    let mut h = String::new();
+    for grp in &order {
+        let mine: Vec<&String> = rows
+            .iter()
+            .filter(|(g, _)| g == grp)
+            .map(|(_, r)| r)
+            .collect();
+        h.push_str(&format!(
+            r#"<tr><td colspan="3" style="{TD};background:#f9fafb;font-weight:600">{} <span style="{MUTED}">· {}</span></td></tr>"#,
+            esc(grp),
+            mine.len()
+        ));
+        for r in mine {
+            h.push_str(r);
+        }
+    }
+    h
+}
+
 /// Credentials written into CI files, one row per value: a value copied into several
 /// files is one rotation. Names and places only; values never reach the report.
 pub(super) fn ci_credentials_section(
@@ -462,6 +510,7 @@ pub(super) fn ci_credentials_section(
         r#"<h2 style="{H2}">Credentials written into CI files</h2><div style="{MUTED};margin-bottom:8px">{} distinct credentials in {places} places, {live} of them live. A value copied into several files is one credential: rotate it once at its service, then replace every copy with a masked, protected CI variable. Deleting the line does not retire it — git history keeps it until it is rotated. Values are never read into this report.</div><table style="width:100%;border-collapse:collapse"><tr><th style="{TH}">State</th><th style="{TH}">Name</th><th style="{TH}">Written in</th></tr>"#,
         creds.len()
     );
+    let mut rows: Vec<(String, String)> = Vec::new();
     for c in creds.iter().take(SHOWN) {
         let state = if c.live {
             badge("HIGH")
@@ -499,12 +548,16 @@ pub(super) fn ci_credentials_section(
             .note()
             .map(|n| format!(r#"<div style="{MUTED}">{}</div>"#, esc(&n)))
             .unwrap_or_default();
-        h.push_str(&format!(
-            r#"<tr><td style="{TD};width:80px">{state}</td><td style="{TD}">{}{copies}{evidence}</td><td style="{TD}">{}</td></tr>"#,
-            esc(&c.keys.join(", ")),
-            where_.join("<br>")
+        rows.push((
+            row_group(c.places.iter().map(|p| p.0.as_str()), g),
+            format!(
+                r#"<tr><td style="{TD};width:80px">{state}</td><td style="{TD}">{}{copies}{evidence}</td><td style="{TD}">{}</td></tr>"#,
+                esc(&c.keys.join(", ")),
+                where_.join("<br>")
+            ),
         ));
     }
+    h.push_str(&grouped_rows(rows));
     h.push_str("</table>");
     if creds.len() > SHOWN {
         h.push_str(&format!(
@@ -528,6 +581,7 @@ pub(super) fn ci_variables_section(groups: &[VarGroup], g: &str) -> String {
         r#"<h2 style="{H2}">Secrets in CI/CD variables, not masked</h2><div style="{MUTED};margin-bottom:8px">{} distinct values in {places} variables; {unprotected} of them readable from unprotected branches. These are stored correctly — not in the repository — but a job that prints one writes it into the log in full. Masking keeps a value out of job logs; protection keeps it away from pipelines on unprotected branches, which is what stops any developer branch from reading it. One value in several projects is one secret.</div><table style="width:100%;border-collapse:collapse"><tr><th style="{TH}">State</th><th style="{TH}">Name</th><th style="{TH}">Stored in</th></tr>"#,
         groups.len()
     );
+    let mut rows: Vec<(String, String)> = Vec::new();
     for v in groups.iter().take(SHOWN) {
         let state = match v.kind {
             VarKind::KeyMaterial => badge("HIGH"),
@@ -563,12 +617,16 @@ pub(super) fn ci_variables_section(groups: &[VarGroup], g: &str) -> String {
         } else {
             String::new()
         };
-        h.push_str(&format!(
-            r#"<tr><td style="{TD};width:80px">{state}</td><td style="{TD}">{}<div style="{MUTED}">{what}{copies}</div></td><td style="{TD}">{}</td></tr>"#,
-            esc(&v.keys.join(", ")),
-            where_.join("<br>")
+        rows.push((
+            row_group(v.places.iter().map(|p| p.0.as_str()), g),
+            format!(
+                r#"<tr><td style="{TD};width:80px">{state}</td><td style="{TD}">{}<div style="{MUTED}">{what}{copies}</div></td><td style="{TD}">{}</td></tr>"#,
+                esc(&v.keys.join(", ")),
+                where_.join("<br>")
+            ),
         ));
     }
+    h.push_str(&grouped_rows(rows));
     h.push_str("</table>");
     if groups.len() > SHOWN {
         h.push_str(&format!(

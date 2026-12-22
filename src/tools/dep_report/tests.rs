@@ -803,3 +803,38 @@ fn dormant_repos_are_marked_not_dropped() {
         "marked in the ranking too"
     );
 }
+
+#[test]
+fn ci_tables_group_rows_by_owning_group() {
+    use super::super::security::VarKind;
+    assert_eq!(owner_group("acme/web/shop", ""), "acme/web");
+    assert_eq!(owner_group("acme/web/shop", "acme"), "web");
+    assert_eq!(owner_group("acme/shop", "acme"), "(top)");
+    let var = |keys: &str, repos: &[&str]| VarGroup {
+        keys: vec![keys.to_string()],
+        places: repos
+            .iter()
+            .map(|r| (r.to_string(), "*".to_string(), false))
+            .collect(),
+        kind: VarKind::Secret,
+    };
+    let html = ci_variables_section(
+        &[
+            var("WEB_ONE", &["acme/web/shop"]),
+            var("API_ONE", &["acme/api/core"]),
+            var("WEB_TWO", &["acme/web/blog"]),
+            var("SHARED", &["acme/web/shop", "acme/api/core"]),
+        ],
+        "",
+    );
+    let at = |needle: &str| {
+        html.find(needle)
+            .unwrap_or_else(|| panic!("{needle} missing"))
+    };
+    // One heading per group, in first-row order; a group's rows sit under its heading.
+    assert!(at("acme/web <span") < at("WEB_ONE"));
+    assert!(at("WEB_TWO") < at("acme/api <span"));
+    assert!(at("acme/api <span") < at("API_ONE"));
+    assert!(at("several groups") < at("SHARED"));
+    assert!(html.contains("· 2</span>"), "web holds two rows");
+}
