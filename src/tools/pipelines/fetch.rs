@@ -600,14 +600,7 @@ pub async fn get_job_log(
         format!("**Stage:** {stage} | **Status:** {status} | **Duration:** {duration:.0}s")
     };
 
-    // The trace endpoint returns plain text, not JSON — use get_text (get::<String>
-    // would try to JSON-deserialize the trace and fail with a parse error).
-    // Strip the ANSI colour/erase codes GitLab embeds before processing.
-    let log_text = redact_log(&strip_ansi(
-        &client
-            .get_text(&format!("/projects/{encoded}/jobs/{job_id}/trace"), &[])
-            .await?,
-    ));
+    let log_text = super::diagnose::job_trace(client, &encoded, job_id).await?;
 
     if log_text.trim().is_empty() {
         return Ok(format!(

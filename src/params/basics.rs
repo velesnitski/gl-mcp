@@ -414,6 +414,30 @@ pub struct GetJobLogParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct DiagnoseJobParams {
+    #[schemars(description = "Project ID or path")]
+    pub project_id: String,
+    #[schemars(description = "Failed job ID (the number at the end of the job's URL)")]
+    pub job_id: u64,
+    #[schemars(description = "GitLab instance name (optional)")]
+    pub instance: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FixJobRunnerParams {
+    #[schemars(description = "Project ID or path")]
+    pub project_id: String,
+    #[schemars(description = "Failed job ID (the number at the end of the job's URL)")]
+    pub job_id: u64,
+    #[schemars(
+        description = "Also open the merge request when the fix is likely but not fully proven; what is untested is listed in it (default: false)"
+    )]
+    pub allow_untested: Option<bool>,
+    #[schemars(description = "GitLab instance name (optional)")]
+    pub instance: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct RetryPipelineParams {
     #[schemars(description = "Project ID or path")]
     pub project_id: String,

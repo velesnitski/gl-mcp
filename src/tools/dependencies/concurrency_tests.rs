@@ -5,11 +5,19 @@
 //! list repositories in target order and produce identical findings run to run.
 
 use super::*;
-use std::io::{BufRead, BufReader, Read, Write};
 
 const REPOS: usize = 7;
 
 fn respond(method: &str, path: &str, body: &str) -> (u16, String) {
+    // Earlier repositories answer slowest, so completion order is the reverse of
+    // target order unless the audit puts results back in order.
+    let delay = path
+        .split("acme%2Fr")
+        .nth(1)
+        .and_then(|r| r.split('/').next())
+        .and_then(|n| n.parse::<u64>().ok())
+        .map_or(5, |n| (REPOS as u64 - n) * 40);
+    std::thread::sleep(std::time::Duration::from_millis(delay));
     let p = path.split('?').next().unwrap_or("");
     // Paginated like GitLab: everything on page 1, later pages empty.
     let page = path
@@ -91,57 +99,9 @@ fn respond(method: &str, path: &str, body: &str) -> (u16, String) {
     (404, r#"{"message":"404 Not Found"}"#.into())
 }
 
-/// Thread per connection, path-dependent delay: completions arrive out of order.
-fn fake_server() -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || {
-                let mut reader = BufReader::new(&stream);
-                let mut first = String::new();
-                if reader.read_line(&mut first).is_err() {
-                    return;
-                }
-                let mut len = 0usize;
-                loop {
-                    let mut h = String::new();
-                    if reader.read_line(&mut h).unwrap_or(0) <= 2 {
-                        break;
-                    }
-                    if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
-                        len = v.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body = vec![0u8; len];
-                let _ = reader.read_exact(&mut body);
-                let mut parts = first.split_whitespace();
-                let method = parts.next().unwrap_or("").to_string();
-                let path = parts.next().unwrap_or("").to_string();
-                // Earlier repositories answer slowest, so completion order is the
-                // reverse of target order unless the audit puts results back in order.
-                let delay = path
-                    .split("acme%2Fr")
-                    .nth(1)
-                    .and_then(|r| r.split('/').next())
-                    .and_then(|n| n.parse::<u64>().ok())
-                    .map_or(5, |n| (REPOS as u64 - n) * 40);
-                std::thread::sleep(std::time::Duration::from_millis(delay));
-                let (status, out) = respond(&method, &path, &String::from_utf8_lossy(&body));
-                let _ = write!(
-                    &stream,
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
-                    out.len()
-                );
-            });
-        }
-    });
-    url
-}
-
 #[tokio::test]
 async fn concurrent_scan_matches_target_order_and_is_deterministic() {
-    let url = fake_server();
+    let url = crate::test_server::fake_server(respond);
     // SAFETY: tests run single-threaded (`--test-threads=1`, as CI does).
     unsafe {
         std::env::set_var("OSV_API_URL", &url);
@@ -203,7 +163,7 @@ async fn concurrent_scan_matches_target_order_and_is_deterministic() {
 async fn unreadable_group_variables_are_not_checked_and_personal_namespaces_are_skipped() {
     let inst = crate::config::GitLabInstance {
         name: "t".into(),
-        url: fake_server(),
+        url: crate::test_server::fake_server(respond),
         token: "t".into(),
     };
     let client = GitLabClient::new(&inst).unwrap();

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.24.0] - 2026-12-23
+
+### Added
+
+- `diagnose_job`: why a failed job could not connect to a server over SSH or Ansible.
+  Compares which runners reached which servers in the project's job logs, then
+  recommends a runner tag, a retry, or the access to ask for. (ADR 095)
+- `fix_job_runner`: opens a merge request pinning the job to a tag its logs prove.
+  Never merges. (ADR 095)
+
 ## [2.23.0] - 2026-12-22
 
 ### Added

@@ -1400,6 +1400,75 @@
     "name": "delete_project"
   },
   {
+    "description": "Why a failed job could not connect to a server (SSH/Ansible), and what fixes it. Compares which runners reached which servers in this project's recent job logs, then recommends a runner tag, a retry, or the access to ask for. Says 'untested' instead of guessing. Read-only.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "instance": {
+          "description": "GitLab instance name (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "job_id": {
+          "description": "Failed job ID (the number at the end of the job's URL)",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project_id": {
+          "description": "Project ID or path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "job_id"
+      ],
+      "type": "object"
+    },
+    "name": "diagnose_job"
+  },
+  {
+    "description": "Fix a failed job whose runner cannot connect to a server: repeats the diagnose_job analysis and, only when job logs prove another runner tag works, opens a merge request setting that job's tags in .gitlab-ci.yml. Never merges.",
+    "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "allow_untested": {
+          "description": "Also open the merge request when the fix is likely but not fully proven; what is untested is listed in it (default: false)",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "instance": {
+          "description": "GitLab instance name (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "job_id": {
+          "description": "Failed job ID (the number at the end of the job's URL)",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project_id": {
+          "description": "Project ID or path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "job_id"
+      ],
+      "type": "object"
+    },
+    "name": "fix_job_runner"
+  },
+  {
     "description": "Generate an HTML AI adoption report for a GitLab group (or a single project, or a GitHub repository link): industry benchmark, level funnel, per-team scorecard, trajectories, in-flight pipeline, quality flags, recommendations. Dark theme with Export PDF. Save to file and open in browser.",
     "input_schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

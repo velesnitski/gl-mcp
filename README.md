@@ -6,7 +6,7 @@
 [![MCP](https://img.shields.io/badge/MCP-compatible-purple)](https://modelcontextprotocol.io)
 [![Rust](https://img.shields.io/badge/Rust-1.80+-orange.svg)](https://www.rust-lang.org)
 
-**GitLab MCP server with 122 tools** for projects, issues, merge requests, CI/CD, code review, team analytics, and code quality analysis.
+**GitLab MCP server with 124 tools** for projects, issues, merge requests, CI/CD, code review, team analytics, and code quality analysis.
 
 Single Rust binary. Zero runtime dependencies. Works with Claude Code, GitHub Copilot, Cursor, Windsurf, n8n, and any MCP-compatible client.
 
@@ -14,7 +14,7 @@ Single Rust binary. Zero runtime dependencies. Works with Claude Code, GitHub Co
 
 ## Highlights
 
-- **122 tools** across 9 categories — from basic CRUD to advanced analytics
+- **124 tools** across 9 categories — from basic CRUD to advanced analytics
 - **Code quality analysis** — file-level scoring (A–F), project-wide reports, 81 lint rules for Swift/PHP/Go/Kotlin/TypeScript/Ansible
 - **Team performance reports** — developer comparison, review matrix, MR turnaround, auto-detected process issues
 - **HTML reports** — dark-theme reports with Export PDF button for dev activity, team performance, and project quality
@@ -125,7 +125,7 @@ For HTTP transport: `gl-mcp --transport http --port 8000` (loopback only; see Tr
 
 ---
 
-## Tools (122)
+## Tools (124)
 
 ### Projects & Users
 | Tool | Description |
@@ -197,6 +197,8 @@ For HTTP transport: `gl-mcp --transport http --port 8000` (loopback only; see Tr
 | `list_pipelines` | List pipelines, filter by status/ref |
 | `get_pipeline` | Pipeline details with jobs grouped by stage; pending jobs get a runner check (queued vs never-starting) |
 | `get_job_log` | Job log output (tail N lines) |
+| `diagnose_job` | Why a failed job could not connect to a server, which runners can, and what fixes it |
+| `fix_job_runner` | Open a merge request pinning the job to a runner tag its logs prove; never merges |
 | `get_mr_pipelines` | List all pipelines for a specific MR |
 | `retry_pipeline` | Retry a failed pipeline |
 | `cancel_pipeline` | Cancel a running pipeline |

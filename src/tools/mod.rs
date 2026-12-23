@@ -26,6 +26,7 @@ pub mod users;
 /// Tools that modify data — blocked in read-only mode.
 pub const WRITE_TOOLS: &[&str] = &[
     "create_issue",
+    "fix_job_runner",
     "update_issue",
     "add_note",
     "create_merge_request",

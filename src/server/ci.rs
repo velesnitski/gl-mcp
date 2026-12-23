@@ -90,6 +90,37 @@ impl GlMcpServer {
     }
 
     #[tool(
+        description = "Why a failed job could not connect to a server (SSH/Ansible), and what fixes it. Compares which runners reached which servers in this project's recent job logs, then recommends a runner tag, a retry, or the access to ask for. Says 'untested' instead of guessing. Read-only."
+    )]
+    async fn diagnose_job(
+        &self,
+        Parameters(p): Parameters<DiagnoseJobParams>,
+    ) -> Result<CallToolResult, McpError> {
+        simple_tool!(self, p, "diagnose_job", &p.project_id, |client| {
+            tools::pipelines::diagnose_job(client, &p.project_id, p.job_id).await
+        })
+    }
+
+    #[tool(
+        description = "Fix a failed job whose runner cannot connect to a server: repeats the diagnose_job analysis and, only when job logs prove another runner tag works, opens a merge request setting that job's tags in .gitlab-ci.yml. Never merges."
+    )]
+    async fn fix_job_runner(
+        &self,
+        Parameters(p): Parameters<FixJobRunnerParams>,
+    ) -> Result<CallToolResult, McpError> {
+        write_guard!(self, "fix_job_runner");
+        simple_tool!(self, p, "fix_job_runner", &p.project_id, |client| {
+            tools::pipelines::fix_job_runner(
+                client,
+                &p.project_id,
+                p.job_id,
+                p.allow_untested.unwrap_or(false),
+            )
+            .await
+        })
+    }
+
+    #[tool(
         description = "List pipelines for a merge request, showing status, ref, SHA, and creation time"
     )]
     async fn get_mr_pipelines(

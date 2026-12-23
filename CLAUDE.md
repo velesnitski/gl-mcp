@@ -1,6 +1,6 @@
 # gl-mcp
 
-GitLab MCP server. Rust, single binary, 122 tools.
+GitLab MCP server. Rust, single binary, 124 tools.
 
 ## Build & Test
 
@@ -33,7 +33,7 @@ src/
     ├── projects/     # list_projects, get_project, create/transfer/delete_project, list_members, list_branches, get_user, create/delete_branch
     ├── issues.rs        # search/get/create/update_issue, add_note (group-scoped search)
     ├── merge_requests/ # list/get/create/update MRs, turnaround, dashboard, review depth, timeline, categories
-    ├── pipelines/    # list/get pipelines, get_job_log, retry/cancel, get_mr_pipelines
+    ├── pipelines/    # list/get pipelines, get_job_log, retry/cancel, get_mr_pipelines; diagnose.rs: diagnose_job / fix_job_runner (ADR 095)
     ├── commits/      # list_commits, diffs, file_content, user/team/group activity, compare_developers
     ├── repository/   # search_code, tree, languages, tags, branches, environments, deploy_frequency, project_stats
     ├── adoption/     # AI adoption scan; github.rs reads one GitHub repo into the same scan (ADR 094)

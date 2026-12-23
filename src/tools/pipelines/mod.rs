@@ -88,12 +88,16 @@ static LONG_B64_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new
 });
 
 #[cfg(test)]
+mod diagnose_tests;
+#[cfg(test)]
 mod tests;
 
+mod diagnose;
 mod fetch;
 mod fetch2;
 mod logic;
 mod render;
+pub use self::diagnose::{diagnose_job, fix_job_runner};
 pub use self::fetch::*;
 pub use self::fetch2::*;
 pub(crate) use self::logic::*;

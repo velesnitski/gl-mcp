@@ -18,3 +18,5 @@ mod golden;
 mod proptests;
 #[cfg(test)]
 mod render_goldens;
+#[cfg(test)]
+mod test_server;
