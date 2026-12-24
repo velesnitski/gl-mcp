@@ -2,100 +2,93 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::error::Error;
 
-/// Where one repository is read from (ADR 094). The GitHub arm returns GitLab-shaped
-/// JSON, so everything after the fetch is shared.
-pub(super) enum Source<'a> {
-    GitLab(&'a GitLabClient, u64),
-    GitHub(&'a GitHub),
+/// The repository being scanned, on GitLab or GitHub: the client hides which
+/// (ADR 096).
+pub(super) struct Source<'a> {
+    client: &'a GitLabClient,
+    id: String,
 }
 
 impl Source<'_> {
+    async fn list(&self, what: &str, params: &[(&str, &str)]) -> Vec<Value> {
+        self.client
+            .get(
+                &format!("/projects/{}/{what}", urlencoding::encode(&self.id)),
+                params,
+            )
+            .await
+            .or_default_logged()
+    }
+
     /// Directory entries (`name`, `type` tree/blob), at most `limit`. Empty on any
     /// error: a missing directory is normal.
     async fn tree(&self, path: &str, limit: usize) -> Vec<Value> {
-        match self {
-            Source::GitLab(client, id) => {
-                let per_page = limit.to_string();
-                let mut q = vec![("per_page", per_page.as_str())];
-                if !path.is_empty() {
-                    q.push(("path", path));
-                }
-                client
-                    .get(&format!("/projects/{id}/repository/tree"), &q)
-                    .await
-                    .or_default_logged()
-            }
-            Source::GitHub(gh) => gh.tree(path, limit).await.or_default_logged(),
+        let per_page = limit.to_string();
+        let mut q = vec![("per_page", per_page.as_str())];
+        if !path.is_empty() {
+            q.push(("path", path));
         }
+        self.list("repository/tree", &q).await
     }
 
     /// File object with `size`, `content` and `encoding` on the default branch.
     async fn file(&self, path: &str, default_branch: &str) -> Option<Value> {
-        match self {
-            Source::GitLab(client, id) => {
-                let ref_name = if default_branch.is_empty() {
-                    "HEAD"
-                } else {
-                    default_branch
-                };
-                client
-                    .get(
-                        &format!(
-                            "/projects/{id}/repository/files/{}",
-                            urlencoding::encode(path)
-                        ),
-                        &[("ref", ref_name)],
-                    )
-                    .await
-                    .ok()
-            }
-            Source::GitHub(gh) => gh.file(path).await.ok(),
-        }
+        let ref_name = if default_branch.is_empty() {
+            "HEAD"
+        } else {
+            default_branch
+        };
+        self.client
+            .get(
+                &format!(
+                    "/projects/{}/repository/files/{}",
+                    urlencoding::encode(&self.id),
+                    urlencoding::encode(path)
+                ),
+                &[("ref", ref_name)],
+            )
+            .await
+            .ok()
     }
 
     /// Commits for GitLab-style query keys (`since`, `path`, `per_page`, `all`).
     async fn commits(&self, params: &[(&str, &str)]) -> Vec<Value> {
-        match self {
-            Source::GitLab(client, id) => client
-                .get(&format!("/projects/{id}/repository/commits"), params)
-                .await
-                .or_default_logged(),
-            Source::GitHub(gh) => gh.commits(params).await.or_default_logged(),
-        }
+        self.list("repository/commits", params).await
     }
 
     /// Branches, most recently updated first where the host can sort.
     async fn branches(&self) -> Vec<Value> {
-        match self {
-            Source::GitLab(client, id) => client
-                .get(
-                    &format!("/projects/{id}/repository/branches"),
-                    &[("per_page", "100"), ("sort", "updated_desc")],
-                )
-                .await
-                .or_default_logged(),
-            Source::GitHub(gh) => gh.branches().await.or_default_logged(),
-        }
+        self.list(
+            "repository/branches",
+            &[("per_page", "100"), ("sort", "updated_desc")],
+        )
+        .await
     }
 
     /// Merge/pull requests updated in the window.
     async fn mrs(&self, since: &str) -> Vec<Value> {
-        match self {
-            Source::GitLab(client, id) => client
-                .get(
-                    &format!("/projects/{id}/merge_requests"),
-                    &[
-                        ("updated_after", since),
-                        ("state", "all"),
-                        ("per_page", "50"),
-                    ],
-                )
+        let mut mrs = self
+            .list(
+                "merge_requests",
+                &[
+                    ("updated_after", since),
+                    ("state", "all"),
+                    ("per_page", "50"),
+                ],
+            )
+            .await;
+        if self.client.is_github() {
+            // Only these are judged on review, and each costs a call.
+            let judged = |m: &Value| {
+                m["state"] == "merged"
+                    && is_ai_mr_description(m["description"].as_str().unwrap_or(""))
+            };
+            crate::github::add_reviewers(self.client, &self.id, &mut mrs, judged)
                 .await
-                .or_default_logged(),
-            Source::GitHub(gh) => gh.pulls(since).await.or_default_logged(),
+                .or_default_logged();
         }
+        mrs
     }
 }
 
@@ -463,7 +456,10 @@ pub(crate) async fn scan_group(
                 let web_url = meta.web_url.clone();
                 let since = since.clone();
                 async move {
-                    let src = Source::GitLab(&client, id);
+                    let src = Source {
+                        client: &client,
+                        id: id.to_string(),
+                    };
                     let markers = scan_repo(&src, &default_branch, &since, author).await;
                     RepoResult {
                         team: team_of(&path),
@@ -532,29 +528,74 @@ pub(crate) fn by_author(items: Vec<Value>, author: Option<&str>) -> Vec<Value> {
         .collect()
 }
 
-/// A GitHub repository link (ADR 094) or a GitLab group/project path.
+/// Scan one GitHub repository into the same `AdoptionScan` a GitLab project gives.
+async fn scan_github(
+    client: &GitLabClient,
+    repo: &str,
+    days: u32,
+    dormant_days: u32,
+    author: Option<&str>,
+) -> Result<AdoptionScan> {
+    let meta: Value = client
+        .get(&format!("/projects/{}", urlencoding::encode(repo)), &[])
+        .await?;
+    let text = |key: &str| meta[key].as_str().unwrap_or("").to_string();
+    let path = text("path_with_namespace");
+    let web_url = text("web_url");
+    let default_branch = text("default_branch");
+    let pushed = text("last_activity_at");
+    let last_activity: String = pushed.chars().take(10).collect();
+    let mut scan = AdoptionScan {
+        group: scan_label(&path, author),
+        days,
+        dormant_days,
+        active: Vec::new(),
+        dormant: Vec::new(),
+    };
+    if is_dormant(&pushed, dormant_days) {
+        scan.dormant.push(DormantRepo {
+            team: team_of(&path),
+            path,
+            last_activity,
+            web_url,
+        });
+        return Ok(scan);
+    }
+    let src = Source {
+        client,
+        id: path.clone(),
+    };
+    let markers = scan_repo(&src, &default_branch, &window_start(days), author).await;
+    scan.active.push(RepoResult {
+        team: team_of(&path),
+        path,
+        last_activity,
+        web_url,
+        default_branch,
+        markers,
+    });
+    Ok(scan)
+}
+
+/// One GitHub repository, or a GitLab group/project path.
 async fn scan_target(
-    client: Option<&GitLabClient>,
+    client: &GitLabClient,
     target: &str,
     days: u32,
     dormant_days: u32,
     author: Option<&str>,
 ) -> Result<AdoptionScan> {
-    match github_repo(target) {
-        Some(repo) => scan_github(&repo, days, dormant_days, author).await,
-        None => {
-            let client =
-                client.ok_or_else(|| Error::user_input("no GitLab instance configured"))?;
-            scan_group(client, target, days, dormant_days, author).await
-        }
+    if client.is_github() {
+        scan_github(client, target, days, dormant_days, author).await
+    } else {
+        scan_group(client, target, days, dormant_days, author).await
     }
 }
 
 /// Scan a GitLab group or project, or a GitHub repository link, for AI-assisted
-/// development adoption markers and return a per-team scorecard. `client` is
-/// needed only for GitLab.
+/// development adoption markers and return a per-team scorecard.
 pub async fn get_ai_adoption(
-    client: Option<&GitLabClient>,
+    client: &GitLabClient,
     target: &str,
     days: u32,
     dormant_days: u32,
@@ -569,7 +610,7 @@ pub async fn get_ai_adoption(
 /// project, or a GitHub repository link: level funnel, per-team scorecard,
 /// trajectories, in-flight pipeline, quality flags, and recommendations.
 pub async fn generate_ai_adoption_report(
-    client: Option<&GitLabClient>,
+    client: &GitLabClient,
     target: &str,
     days: u32,
     dormant_days: u32,

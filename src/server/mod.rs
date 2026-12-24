@@ -14,6 +14,7 @@ use rmcp::{
 
 use crate::client::GitLabClient;
 use crate::config::Config;
+use crate::github;
 use crate::logging::ToolTimer;
 use crate::params::*;
 use crate::resolver::Resolver;
@@ -74,19 +75,6 @@ fn resolve_client<'a>(
     resolver
         .resolve(instance.as_deref().unwrap_or(""), id)
         .map_err(|e| McpError::internal_error(e.to_string(), None))
-}
-
-/// GitLab client for an adoption scan; none for a GitHub link (ADR 094), which
-/// must not be resolved as a GitLab instance.
-fn adoption_client<'a>(
-    resolver: &'a Resolver,
-    instance: &Option<String>,
-    target: &str,
-) -> std::result::Result<Option<&'a GitLabClient>, McpError> {
-    if tools::adoption::github_repo(target).is_some() {
-        return Ok(None);
-    }
-    resolve_client(resolver, instance, target).map(Some)
 }
 
 /// Strip markdown formatting from prose to save tokens in compact mode.
@@ -341,6 +329,48 @@ impl GlMcpServer {
 // GITLAB_TOOLSET or DISABLED_TOOLS removed.
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for GlMcpServer {
+    /// Every tool call. A GitHub target (ADR 096) is allowed only for tools tested
+    /// there, and whatever made its data incomplete is put on top of the answer.
+    async fn call_tool(
+        &self,
+        mut request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, McpError> {
+        use rmcp::handler::server::tool::ToolCallContext;
+        let taken = self
+            .config
+            .instances
+            .iter()
+            .any(|i| i.name == github::INSTANCE);
+        let github = !taken && request.arguments.as_ref().is_some_and(github::is_target);
+        if !github {
+            let call = ToolCallContext::new(self, request, context);
+            return self.tool_router.call(call).await;
+        }
+        if !github::TOOLS.contains(&request.name.as_ref()) {
+            let msg = format!(
+                "`{}` does not support GitHub. Tools that do: {}.",
+                request.name,
+                github::TOOLS.join(", ")
+            );
+            return Ok(CallToolResult::error(vec![Content::text(msg)]).into());
+        }
+        if let Some(args) = request.arguments.as_mut() {
+            args.insert("instance".into(), github::INSTANCE.into());
+        }
+        let call = ToolCallContext::new(self, request, context);
+        let (response, notes) = github::with_notes(self.tool_router.call(call)).await;
+        let mut response = response?;
+        if let rmcp::model::CallToolResponse::Complete(result) = &mut response
+            && !notes.is_empty()
+            && result.is_error != Some(true)
+        {
+            let warning = format!("⚠️ GitHub data is incomplete: {}.", notes.join("; "));
+            result.content.insert(0, Content::text(warning));
+        }
+        Ok(response)
+    }
+
     fn get_info(&self) -> ServerConfig {
         // Set both `name` (programmatic ID) and `title` (display name) so
         // `/mcp` in Claude Code shows e.g. "gl-mcp v0.16.0".
@@ -350,7 +380,7 @@ impl ServerHandler for GlMcpServer {
             .with_protocol_version(ProtocolVersion::V_2025_06_18)
             .with_server_info(Implementation::new(display.clone(), version).with_title(display))
             .with_instructions(
-                "GitLab MCP server — projects, issues, merge requests, CI/CD pipelines, commits, and code review.",
+                "GitLab MCP server — projects, issues, merge requests, CI/CD pipelines, commits, and code review. Many read tools also take a GitHub repository: pass its link as project_id.",
             )
     }
 }
@@ -360,6 +390,9 @@ mod code;
 mod commits;
 mod issues_mrs;
 mod projects;
+
+#[cfg(test)]
+mod github_tests;
 
 #[cfg(test)]
 mod tests {

@@ -491,7 +491,6 @@ pub async fn get_mr_review_depth(
             continue;
         };
         let iid = mr["iid"].as_u64().unwrap_or(0);
-        let user_notes = mr["user_notes_count"].as_u64().unwrap_or(0);
         let title = mr["title"].as_str().unwrap_or("?").to_string();
         let author = mr["author"]["username"].as_str().unwrap_or("?").to_string();
 
@@ -511,6 +510,15 @@ pub async fn get_mr_review_depth(
                     .unwrap_or(false)
             })
             .count() as u64;
+        // GitHub lists carry no comment count.
+        let user_notes = mr["user_notes_count"].as_u64().unwrap_or_else(|| {
+            discussions
+                .iter()
+                .filter_map(|d| d["notes"].as_array())
+                .flatten()
+                .filter(|n| !n["system"].as_bool().unwrap_or(true))
+                .count() as u64
+        });
 
         infos.push(ReviewInfo {
             iid,

@@ -407,8 +407,11 @@ pub(crate) async fn group_variables<'a>(
     client: &GitLabClient,
     projects: impl IntoIterator<Item = &'a str>,
 ) -> Vec<(String, Option<Vec<Value>>)> {
-    let groups: Vec<String> = ancestor_groups(projects).into_iter().collect();
     let mut out = Vec::new();
+    if client.is_github() {
+        return out; // Organisation secrets are never readable there.
+    }
+    let groups: Vec<String> = ancestor_groups(projects).into_iter().collect();
     for chunk in groups.chunks(8) {
         let got =
             futures::future::join_all(chunk.iter().map(|g| ci_variables(client, "groups", g)))

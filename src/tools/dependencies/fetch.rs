@@ -117,10 +117,12 @@ pub(super) async fn scan_repo(
         tree_partial,
         ..Default::default()
     };
-    scan.variables = super::super::security::ci_variables(client, "projects", path)
-        .await
-        .ok()
-        .map(|vars| unmasked(&vars));
+    if !client.is_github() {
+        scan.variables = super::super::security::ci_variables(client, "projects", path)
+            .await
+            .ok()
+            .map(|vars| unmasked(&vars));
+    }
     let mut infra_files: Vec<(String, infra::InfraKind)> = blobs
         .iter()
         .filter_map(|b| infra::infra_kind(b).map(|k| (b.clone(), k)))
@@ -653,7 +655,9 @@ pub(super) async fn collect_infra(
         .iter()
         .flat_map(|s| s.infra_refs.iter().map(|(_, r)| r.product.clone()))
         .collect();
-    products.insert("gitlab".into());
+    if !client.is_github() {
+        products.insert("gitlab".into());
+    }
     let products: Vec<String> = products.into_iter().collect();
     let mut cycles: BTreeMap<String, Vec<infra::Cycle>> = BTreeMap::new();
     let mut failed = 0;
@@ -687,6 +691,9 @@ pub(super) async fn collect_infra(
     }
 
     // The platform: the GitLab instance this audit ran against.
+    if client.is_github() {
+        return Ok((out, warning, platform));
+    }
     let host = client.host();
     if let (Ok(v), Some(gl)) = (
         client.get::<Value>("/version", &[]).await,

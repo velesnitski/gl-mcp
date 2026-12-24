@@ -287,6 +287,20 @@ For HTTP transport: `gl-mcp --transport http --port 8000` (loopback only; see Tr
 | `generate_sweep_report` | HTML cross-team spec-drift sweep report |
 | `audit_readmes` | Scan a group (with subgroups) for missing / small / Russian-Cyrillic READMEs |
 
+### GitHub repositories
+
+Many read tools also work on a GitHub repository. Pass its link as `project_id`:
+
+```
+list_merge_requests(project_id="https://github.com/owner/repo", state="merged")
+audit_dependencies(project_id="https://github.com/owner/repo")
+```
+
+Covered: files, commits, branches, tags, pull requests, issues, commit and code checks,
+the dependency audit and the AI adoption scan. It is read-only and takes one repository
+per call. Other tools refuse a GitHub link, and an answer built on incomplete data says
+so first.
+
 ---
 
 ## Token Optimization
@@ -334,7 +348,7 @@ Language detection for 25+ languages including PHP, Go, Kotlin, Swift, TypeScrip
 | `GL_MCP_HTTP_TOKEN` | HTTP off loopback | Bearer token clients must send; required when `--host` is not loopback |
 | `GL_MCP_ALLOWED_HOSTS` | No | HTTP off loopback: comma-separated `Host` values to accept |
 | `OSV_API_URL` | No | OSV mirror for dependency audits (default: public api.osv.dev) |
-| `GITHUB_TOKEN` | No | Read-only token for AI adoption scans of private GitHub repositories (public ones work without it) |
+| `GITHUB_TOKEN` | No | Read-only token for private GitHub repositories; public ones work without it, at a low hourly limit |
 | `WPVULN_API_URL` | No | WPVulnerability mirror for WordPress components in dependency audits (default: public www.wpvulnerability.net) |
 | `ENDOFLIFE_API_URL` | No | endoflife.date mirror for infrastructure end-of-life checks (default: public endoflife.date) |
 

@@ -70,7 +70,9 @@ pub(crate) fn render_search_issues(per_page: u32, issues: Vec<Value>) -> String 
         let iid = issue["iid"].as_u64().unwrap_or(0);
         let title = issue["title"].as_str().unwrap_or("?");
         let state = issue["state"].as_str().unwrap_or("?");
-        let project = issue["references"]["full"].as_str().unwrap_or("?");
+        // `references.full` already ends in `#iid`.
+        let fallback = format!("#{iid}");
+        let reference = issue["references"]["full"].as_str().unwrap_or(&fallback);
         let assignee = issue["assignee"]["username"]
             .as_str()
             .unwrap_or("Unassigned");
@@ -86,7 +88,7 @@ pub(crate) fn render_search_issues(per_page: u32, issues: Vec<Value>) -> String 
         };
 
         lines.push(format!(
-            "- **{project}#{iid}** [{state}] {title}{label_str} → @{assignee}"
+            "- **{reference}** [{state}] {title}{label_str} → @{assignee}"
         ));
     }
 
@@ -314,7 +316,9 @@ pub(crate) fn render_list_labels(labels: Vec<Value>) -> String {
         let name = l["name"].as_str().unwrap_or("?");
         let color = l["color"].as_str().unwrap_or("?");
         let desc = l["description"].as_str().unwrap_or("");
-        let open_issues = l["open_issues_count"].as_u64().unwrap_or(0);
+        let open_issues = l["open_issues_count"]
+            .as_u64()
+            .map_or(String::new(), |n| format!(" issues: {n}"));
 
         let desc_part = if desc.is_empty() {
             String::new()
@@ -322,9 +326,7 @@ pub(crate) fn render_list_labels(labels: Vec<Value>) -> String {
             format!(" — {desc}")
         };
 
-        lines.push(format!(
-            "- **{name}** ({color}) issues: {open_issues}{desc_part}"
-        ));
+        lines.push(format!("- **{name}** ({color}){open_issues}{desc_part}"));
     }
 
     lines.join("\n")

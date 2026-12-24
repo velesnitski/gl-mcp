@@ -21,6 +21,7 @@ src/
 ├── params/          # All parameter structs (serde + schemars), one file per group of areas
 ├── config.rs        # Env var config (GITLAB_URL, GITLAB_TOKEN, etc.)
 ├── client.rs        # GitLab API HTTP client (reqwest, caching, retry, pagination)
+├── github/          # GitHub answered in GitLab's shape behind the client (ADR 096): mod.rs routes, shape.rs mapping
 ├── resolver.rs      # Multi-instance resolution (domain auto-detect from URLs)
 ├── logging.rs       # Analytics + Sentry integration
 ├── error.rs         # Error types
@@ -36,7 +37,7 @@ src/
     ├── pipelines/    # list/get pipelines, get_job_log, retry/cancel, get_mr_pipelines; diagnose.rs: diagnose_job / fix_job_runner (ADR 095)
     ├── commits/      # list_commits, diffs, file_content, user/team/group activity, compare_developers
     ├── repository/   # search_code, tree, languages, tags, branches, environments, deploy_frequency, project_stats
-    ├── adoption/     # AI adoption scan; github.rs reads one GitHub repo into the same scan (ADR 094)
+    ├── adoption/     # AI adoption scan of a group, a project or one GitHub repo (ADR 094)
     ├── reports/      # HTML reports: dev, team, project (with auto-observations, print CSS)
     ├── lint/         # validate_commit/mr/mr_changes, analyze_file/project, validate_project_commits
     ├── dependencies/ # audit_dependencies / get_vulnerability: lockfile parsers, advisory merge, upgrade targets, OSV.dev
@@ -77,7 +78,7 @@ functions live in `fetch.rs` (API calls), `logic.rs` (pure) and `render.rs`
 | `GITLAB_INSTANCES` | no | Multi-instance: comma-separated names |
 | `SENTRY_DSN` | no | Sentry error tracking |
 | `OSV_API_URL` | no | OSV mirror for dependency audits (default public api.osv.dev) |
-| `GITHUB_TOKEN` | no | AI adoption scan of a GitHub repo link (ADR 094); private repos only, never a tool argument |
+| `GITHUB_TOKEN` | no | Private GitHub repositories (ADR 096); never a tool argument |
 | `WPVULN_API_URL` | no | WPVulnerability mirror for WordPress components in dependency audits (default public www.wpvulnerability.net) |
 | `ENDOFLIFE_API_URL` | no | endoflife.date mirror for infrastructure end-of-life checks (default public endoflife.date/api) |
 | `GL_MCP_HTTP_TOKEN` | HTTP off loopback | Bearer token for `--transport http`; mandatory unless `--host` is loopback (default) |
@@ -96,7 +97,8 @@ same gating. Exit 0 ok / 1 tool error / 2 usage error / 3 `--fail-on` findings
 2. Add param struct in the matching `src/params/<group>.rs` with `#[derive(Debug, Deserialize, JsonSchema)]`
 3. Add `#[tool]` method in the matching `src/server/<area>.rs` using `tool_call!` macro
 4. If write tool: add to `WRITE_TOOLS` in `mod.rs` + add `write_guard!` in method
-5. Run `cargo test -- --test-threads=1`
+5. If it should work on GitHub: add it to `github::TOOLS` and to the table in `src/server/github_tests.rs`
+6. Run `cargo test -- --test-threads=1`
 
 ## Branch Workflow
 

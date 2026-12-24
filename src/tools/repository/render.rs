@@ -278,8 +278,8 @@ pub(crate) fn render_get_contributors(project_id: &str, contributors: Vec<Value>
     }
 
     lines.push(String::from(
-        "\n_Line-count columns omitted: the GitLab contributors endpoint returns \
-         additions/deletions as 0 for every entry._",
+        "\n_Line-count columns omitted: the contributors endpoint does not report \
+         usable additions/deletions._",
     ));
 
     lines.join("\n")

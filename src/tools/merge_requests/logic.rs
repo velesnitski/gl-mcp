@@ -13,7 +13,10 @@ pub(super) fn mr_project_path(mr: &Value) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
     let path = parsed.path();
     // Path format: /group/subgroup/project/-/merge_requests/42
-    let idx = path.find("/-/merge_requests/")?;
+    // GitHub: /owner/repo/pull/42
+    let idx = path
+        .find("/-/merge_requests/")
+        .or_else(|| path.rfind("/pull/"))?;
     let project_path = path[..idx].strip_prefix('/').unwrap_or(&path[..idx]);
     if project_path.is_empty() {
         return None;

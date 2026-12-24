@@ -106,14 +106,9 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or("");
 
         let resolver = gl_mcp::resolver::Resolver::new(&config);
-        let client = match tools::adoption::github_repo(group) {
-            Some(_) => None,
-            None => Some(
-                resolver
-                    .resolve(instance, "")
-                    .map_err(|e| anyhow::anyhow!("{e}"))?,
-            ),
-        };
+        let client = resolver
+            .resolve(instance, group)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         let html = tools::adoption::generate_ai_adoption_report(
             client,
             group,

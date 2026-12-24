@@ -162,7 +162,11 @@ pub async fn merge_mr(
     // "GitLab API error (405)" that the caller has to reverse-engineer.
     let mr: Value = match client.put(&path, &body).await {
         Ok(v) => v,
-        Err(crate::error::Error::GitLab { status, message }) => {
+        Err(crate::error::Error::GitLab {
+            host,
+            status,
+            message,
+        }) => {
             let hint = match status.as_u16() {
                 401 | 403 => Some(
                     "you lack permission to merge here — Maintainer role is required on this project/group",
@@ -180,7 +184,11 @@ pub async fn merge_mr(
                     "Cannot merge !{mr_iid}: {h}. (GitLab: {})",
                     message.trim_matches('"')
                 )),
-                None => crate::error::Error::GitLab { status, message },
+                None => crate::error::Error::GitLab {
+                    host,
+                    status,
+                    message,
+                },
             });
         }
         Err(e) => return Err(e),

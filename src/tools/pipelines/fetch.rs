@@ -922,9 +922,11 @@ pub async fn create_pipeline(
         .await
     {
         Ok(p) => Ok(render_created_pipeline(project_id, &p, &vars)),
-        Err(Error::GitLab { status, message }) if status.as_u16() == 400 => Err(Error::user_input(
-            explain_refused_pipeline(ref_name, &message),
-        )),
+        Err(Error::GitLab {
+            status, message, ..
+        }) if status.as_u16() == 400 => Err(Error::user_input(explain_refused_pipeline(
+            ref_name, &message,
+        ))),
         Err(e) => Err(e),
     }
 }

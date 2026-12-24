@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. The GitHub client described here was replaced by ADR 096.
 
 ## Context
 

@@ -5,8 +5,13 @@ use reqwest::StatusCode;
 /// All errors in gl-mcp flow through this type.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("GitLab API error ({status}): {message}")]
-    GitLab { status: StatusCode, message: String },
+    /// `host` is "GitLab" or "GitHub" (ADR 096).
+    #[error("{host} API error ({status}): {message}")]
+    GitLab {
+        host: &'static str,
+        status: StatusCode,
+        message: String,
+    },
 
     /// The root cause leads: reqwest's own text ("error sending request for url
     /// (…)") says nothing about why — DNS, refused, timeout, TLS — and analytics
@@ -195,6 +200,7 @@ mod tests {
 
     fn gitlab(code: u16) -> Error {
         Error::GitLab {
+            host: "GitLab",
             status: StatusCode::from_u16(code).unwrap(),
             message: "m".into(),
         }

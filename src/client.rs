@@ -6,6 +6,7 @@
 //! policy (429 + Retry-After today) lives in exactly one place — adding a verb
 //! or changing the policy is a one-site edit.
 
+use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderValue};
 use reqwest::{Client, Response};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -44,6 +45,8 @@ pub struct GitLabClient {
     pub name: String,
     base_url: String,
     http: Client,
+    /// Speaks to GitHub: reads are translated, writes refused (ADR 096).
+    github: bool,
     cache: Arc<Mutex<HashMap<String, (Instant, String)>>>,
 }
 
@@ -56,28 +59,63 @@ impl GitLabClient {
             ))
         })?;
 
+        let mut headers = HeaderMap::new();
+        headers.insert("PRIVATE-TOKEN", token_header);
+        Self::build(
+            &instance.name,
+            format!("{}/api/v4", instance.url),
+            headers,
+            false,
+        )
+    }
+
+    /// Read-only client for GitHub repositories (ADR 096). Public ones need no token.
+    pub fn github(token: Option<&str>) -> Result<Self> {
+        Self::github_at(crate::github::API, token)
+    }
+
+    pub(crate) fn github_at(base_url: &str, token: Option<&str>) -> Result<Self> {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            ACCEPT,
+            HeaderValue::from_static("application/vnd.github+json"),
+        );
+        if let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) {
+            let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|_| Error::config("GITHUB_TOKEN is not a valid header value"))?;
+            value.set_sensitive(true);
+            headers.insert(AUTHORIZATION, value);
+        }
+        Self::build(crate::github::INSTANCE, base_url.to_string(), headers, true)
+    }
+
+    fn build(name: &str, base_url: String, headers: HeaderMap, github: bool) -> Result<Self> {
         let http = http_builder()
-            .default_headers({
-                let mut h = reqwest::header::HeaderMap::new();
-                h.insert("PRIVATE-TOKEN", token_header);
-                h
-            })
+            .user_agent(concat!("gl-mcp/", env!("CARGO_PKG_VERSION")))
+            .default_headers(headers)
             .timeout(std::time::Duration::from_secs(30))
             .pool_max_idle_per_host(10)
             .build()
-            .map_err(|e| {
-                Error::Config(format!(
-                    "Failed to build HTTP client for '{}': {e}",
-                    instance.name
-                ))
-            })?;
-
+            .map_err(|e| Error::Config(format!("Failed to build HTTP client for '{name}': {e}")))?;
         Ok(Self {
-            name: instance.name.clone(),
-            base_url: format!("{}/api/v4", instance.url),
+            name: name.to_string(),
+            base_url,
             http,
+            github,
             cache: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+
+    pub fn is_github(&self) -> bool {
+        self.github
+    }
+
+    /// Writes are not translated: a GitHub client only reads.
+    fn check_writable(&self) -> Result<()> {
+        if self.github {
+            return Err(Error::user_input("GitHub repositories are read-only here."));
+        }
+        Ok(())
     }
 
     /// Host of this GitLab instance ("" if the URL has none) — used to recognise
@@ -130,20 +168,61 @@ impl GitLabClient {
 
     /// GET request, returning deserialized JSON. Retries on HTTP 429.
     pub async fn get<T: DeserializeOwned>(&self, path: &str, params: &[(&str, &str)]) -> Result<T> {
-        let url = format!("{}{}", self.base_url, path);
-        let body = self
-            .send_with_retry(path, |h| h.get(&url).query(params))
-            .await?;
-        Self::parse_json(&body)
+        if self.github {
+            let v = crate::github::get(self, path, params).await?;
+            return Ok(serde_json::from_value(v)?);
+        }
+        Self::parse_json(&self.get_text_raw(path, params).await?)
     }
 
     /// GET request returning the raw response body as text (no JSON parsing).
     /// Use for endpoints that return plain text rather than JSON — e.g. a CI
     /// job trace/log. Retries on HTTP 429.
     pub async fn get_text(&self, path: &str, params: &[(&str, &str)]) -> Result<String> {
+        if self.github {
+            return self.get(path, params).await;
+        }
+        self.get_text_raw(path, params).await
+    }
+
+    /// GET this exact path on the host, whichever it is.
+    pub(crate) async fn get_text_raw(&self, path: &str, params: &[(&str, &str)]) -> Result<String> {
         let url = format!("{}{}", self.base_url, path);
         self.send_with_retry(path, |h| h.get(&url).query(params))
             .await
+    }
+
+    /// [`Self::get_text_raw`] through the response cache, keyed by the request itself.
+    pub(crate) async fn get_text_cached(
+        &self,
+        path: &str,
+        params: &[(&str, &str)],
+    ) -> Result<String> {
+        let key = format!("{path}?{params:?}");
+        if let Some(body) = self.cached(&key, DEFAULT_CACHE_TTL) {
+            return Ok(body);
+        }
+        let body = self.get_text_raw(path, params).await?;
+        self.store(&key, &body);
+        Ok(body)
+    }
+
+    fn cached(&self, key: &str, ttl_secs: u64) -> Option<String> {
+        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache
+            .get(key)
+            .filter(|(stored_at, _)| stored_at.elapsed().as_secs() < ttl_secs)
+            .map(|(_, body)| body.clone())
+    }
+
+    fn store(&self, key: &str, body: &str) {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        // Evict expired entries if cache grows large. GitHub answers can be whole file
+        // lists, so those are dropped as soon as they expire.
+        if self.github || cache.len() > 500 {
+            cache.retain(|_, (stored_at, _)| stored_at.elapsed().as_secs() < DEFAULT_CACHE_TTL);
+        }
+        cache.insert(key.to_string(), (Instant::now(), body.to_string()));
     }
 
     /// GET request with TTL-based caching. Use for frequently repeated lookups.
@@ -154,37 +233,20 @@ impl GitLabClient {
         params: &[(&str, &str)],
         ttl_secs: u64,
     ) -> Result<T> {
-        // Check cache
-        {
-            let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((stored_at, json_str)) = cache.get(cache_key)
-                && stored_at.elapsed().as_secs() < ttl_secs
-            {
-                return Ok(serde_json::from_str(json_str)?);
-            }
+        if self.github {
+            return self.get(path, params).await; // Caches by request where it helps.
         }
-
-        // Cache miss — fetch from API
-        let url = format!("{}{}", self.base_url, path);
-        let body = self
-            .send_with_retry(path, |h| h.get(&url).query(params))
-            .await?;
-
-        // Store in cache
-        {
-            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-            // Evict expired entries if cache grows large
-            if cache.len() > 500 {
-                cache.retain(|_, (stored_at, _)| stored_at.elapsed().as_secs() < DEFAULT_CACHE_TTL);
-            }
-            cache.insert(cache_key.to_string(), (Instant::now(), body.clone()));
+        if let Some(body) = self.cached(cache_key, ttl_secs) {
+            return Ok(serde_json::from_str(&body)?);
         }
-
+        let body = self.get_text_raw(path, params).await?;
+        self.store(cache_key, &body);
         Self::parse_json(&body)
     }
 
     /// POST request with JSON body. Retries on HTTP 429.
     pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T> {
+        self.check_writable()?;
         let url = format!("{}{}", self.base_url, path);
         let text = self
             .send_with_retry(path, |h| h.post(&url).json(body))
@@ -194,6 +256,7 @@ impl GitLabClient {
 
     /// GraphQL query, for the few facts REST does not expose. Returns `data`.
     pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
+        self.check_writable()?;
         let url = format!("{}/graphql", self.base_url.trim_end_matches("/v4"));
         let body = serde_json::json!({ "query": query, "variables": variables });
         let text = self
@@ -202,6 +265,7 @@ impl GitLabClient {
         let mut v: Value = Self::parse_json(&text)?;
         if let Some(msg) = v["errors"][0]["message"].as_str() {
             return Err(Error::GitLab {
+                host: "GitLab",
                 status: reqwest::StatusCode::OK,
                 message: format!("GraphQL: {msg}"),
             });
@@ -211,6 +275,7 @@ impl GitLabClient {
 
     /// PUT request with JSON body. Retries on HTTP 429.
     pub async fn put<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T> {
+        self.check_writable()?;
         let url = format!("{}{}", self.base_url, path);
         let text = self
             .send_with_retry(path, |h| h.put(&url).json(body))
@@ -220,6 +285,7 @@ impl GitLabClient {
 
     /// DELETE request. Retries on HTTP 429.
     pub async fn delete(&self, path: &str) -> Result<()> {
+        self.check_writable()?;
         let url = format!("{}{}", self.base_url, path);
         self.send_with_retry(path, |h| h.delete(&url)).await?;
         Ok(())
@@ -235,6 +301,7 @@ impl GitLabClient {
     }
 
     async fn extract_error(&self, resp: Response) -> Error {
+        let host = if self.github { "GitHub" } else { "GitLab" };
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
 
@@ -256,10 +323,14 @@ impl GitLabClient {
         error!(
             status = status.as_u16(),
             error_type = "gitlab_api",
-            "GitLab API error: {message}"
+            "{host} API error: {message}"
         );
 
-        Error::GitLab { status, message }
+        Error::GitLab {
+            host,
+            status,
+            message,
+        }
     }
 
     /// Fetch all pages of a paginated endpoint.

@@ -480,13 +480,10 @@ const ADOPTION_PRINT_CSS: &str =
 mod tests;
 
 mod fetch;
-mod github;
 mod logic;
 mod render;
 mod render2;
 pub use self::fetch::*;
-pub use self::github::github_repo;
-use self::github::{GitHub, scan_github};
 pub(crate) use self::logic::*;
 pub(crate) use self::render::*;
 use self::render2::*;

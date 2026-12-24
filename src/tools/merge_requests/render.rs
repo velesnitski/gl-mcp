@@ -240,8 +240,11 @@ pub(crate) fn render_get_mr_turnaround(
             .or_default()
             .push(s.hours_to_merge);
     }
-    lines.push(String::new());
-    lines.push("**By merger (who merged):**".to_string());
+    by_merger.remove("?"); // GitHub lists do not say who merged.
+    if !by_merger.is_empty() {
+        lines.push(String::new());
+        lines.push("**By merger (who merged):**".to_string());
+    }
     for (merger, times) in &by_merger {
         let merger_avg: f64 = times.iter().sum::<f64>() / times.len() as f64;
         lines.push(format!(

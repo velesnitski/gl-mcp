@@ -6,4 +6,4 @@
 | Ada (ada@example.com) | 120 | 73% |
 | Lin (lin@example.com) | 45 | 27% |
 
-_Line-count columns omitted: the GitLab contributors endpoint returns additions/deletions as 0 for every entry._
+_Line-count columns omitted: the contributors endpoint does not report usable additions/deletions._

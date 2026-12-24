@@ -378,7 +378,7 @@ impl GlMcpServer {
         &self,
         Parameters(p): Parameters<GetAiAdoptionParams>,
     ) -> Result<CallToolResult, McpError> {
-        let client = adoption_client(&self.resolver, &p.instance, &p.group_path)?;
+        let client = resolve_client(&self.resolver, &p.instance, &p.group_path)?;
         tool_call!(
             self,
             "get_ai_adoption",
@@ -402,7 +402,7 @@ impl GlMcpServer {
         &self,
         Parameters(p): Parameters<GenerateAiAdoptionReportParams>,
     ) -> Result<CallToolResult, McpError> {
-        let client = adoption_client(&self.resolver, &p.instance, &p.group_path)?;
+        let client = resolve_client(&self.resolver, &p.instance, &p.group_path)?;
         tool_call!(
             self,
             "generate_ai_adoption_report",

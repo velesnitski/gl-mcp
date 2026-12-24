@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.25.0] - 2026-12-24
+
+### Added
+
+- 34 more read tools accept a GitHub repository: pass its link as `project_id`. Covers files,
+  commits, branches, pull requests, issues, commit and code checks, and the dependency
+  audit. Read-only, one repository per call; other tools refuse a GitHub target.
+  (ADR 096)
+- When GitHub data is incomplete, the answer starts with a warning that says why.
+  (ADR 096)
+
+### Fixed
+
+- `search_issues` no longer prints the issue number twice.
+- `list_labels` no longer prints "issues: 0" when the count was not returned.
+
 ## [2.24.0] - 2026-12-23
 
 ### Added

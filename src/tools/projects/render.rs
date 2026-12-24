@@ -58,7 +58,14 @@ pub(crate) fn render_get_project(p: Value) -> String {
     let web_url = p["web_url"].as_str().unwrap_or("");
     let stars = p["star_count"].as_u64().unwrap_or(0);
     let forks = p["forks_count"].as_u64().unwrap_or(0);
-    let open_issues = p["open_issues_count"].as_u64().unwrap_or(0);
+    // GitHub has one count for both, so it is not passed off as issues.
+    let open = match p["open_issues_and_mrs_count"].as_u64() {
+        Some(n) => format!("**Open issues and pull requests:** {n}"),
+        None => format!(
+            "**Open issues:** {}",
+            p["open_issues_count"].as_u64().unwrap_or(0)
+        ),
+    };
     let created = p["created_at"].as_str().unwrap_or("?");
     let updated = p["last_activity_at"].as_str().unwrap_or("?");
     let archived = p["archived"].as_bool().unwrap_or(false);
@@ -85,7 +92,7 @@ pub(crate) fn render_get_project(p: Value) -> String {
         format!("**Visibility:** {visibility}"),
         format!("**Default branch:** {default_branch}"),
         format!("**URL:** {web_url}"),
-        format!("**Stars:** {stars} | **Forks:** {forks} | **Open issues:** {open_issues}"),
+        format!("**Stars:** {stars} | **Forks:** {forks} | {open}"),
         format!("**Created:** {created}"),
         format!("**Last activity:** {updated}"),
     ]);
