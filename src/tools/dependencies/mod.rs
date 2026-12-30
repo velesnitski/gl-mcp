@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use crate::client::GitLabClient;
 use crate::error::{Error, FanOut, Result};
 
+use super::bun_lock;
 use super::infra;
 use super::npm_roles::{self, Role};
 
@@ -76,6 +77,10 @@ pub(crate) enum LockKind {
     PackageLock,
     YarnLock,
     PnpmLock,
+    /// Bun's text lockfile (ADR 098).
+    BunLock,
+    /// Bun's old binary lockfile: named in the report, not read.
+    BunLockb,
     ComposerLock,
     GoSum,
     /// The build list Go actually selects — preferred over `go.sum`, which keeps a

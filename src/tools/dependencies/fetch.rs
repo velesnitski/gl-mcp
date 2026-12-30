@@ -195,12 +195,12 @@ pub(super) async fn scan_repo(
     }
     let lock_paths: Vec<String> = found
         .iter()
-        .filter(|(_, k)| *k != LockKind::PodfileLock)
+        .filter(|(_, k)| !matches!(k, LockKind::PodfileLock | LockKind::BunLockb))
         .map(|(f, _)| f.clone())
         .collect();
     let mut lock_texts = fetch_raw(client, &enc, &lock_paths).await.into_iter();
     for (file, kind) in found {
-        if kind == LockKind::PodfileLock {
+        if matches!(kind, LockKind::PodfileLock | LockKind::BunLockb) {
             scan.unsupported.push(file);
             continue;
         }
@@ -217,7 +217,7 @@ pub(super) async fn scan_repo(
         // package.json beside them.
         let roles = if matches!(
             kind,
-            LockKind::PackageLock | LockKind::YarnLock | LockKind::PnpmLock
+            LockKind::PackageLock | LockKind::YarnLock | LockKind::PnpmLock | LockKind::BunLock
         ) {
             let needs_manifest = kind == LockKind::YarnLock
                 || (kind == LockKind::PackageLock && !text.contains("\"packages\""));

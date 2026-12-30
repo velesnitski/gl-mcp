@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `audit_dependencies` reads `bun.lock`. A project that uses bun was reported as having no
+  lockfile. The binary `bun.lockb` is named as not auditable. (ADR 098)
+
 ### Security
 
 - The Docker image uses a minimal base with no shell or package manager, and runs as a

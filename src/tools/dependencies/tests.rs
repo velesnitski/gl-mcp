@@ -59,6 +59,8 @@ fn lockfiles_are_recognised_by_name_and_vendored_trees_ignored() {
         lockfile_kind("ios/Podfile.lock"),
         Some(LockKind::PodfileLock)
     );
+    assert_eq!(lockfile_kind("web/bun.lock"), Some(LockKind::BunLock));
+    assert_eq!(lockfile_kind("bun.lockb"), Some(LockKind::BunLockb));
     assert_eq!(lockfile_kind("web/node_modules/x/package-lock.json"), None);
     assert_eq!(lockfile_kind("vendor/foo/composer.lock"), None);
     assert_eq!(lockfile_kind("src/main.rs"), None);
@@ -129,6 +131,24 @@ fn yarn_v1_and_berry_lockfiles_resolve_scoped_names() {
     let berry = "__metadata:\n  version: 6\n\n\"chalk@npm:^5.0.0\":\n  version: 5.3.0\n  resolution: \"chalk@npm:5.3.0\"\n\n\"app@workspace:.\":\n  version: 0.0.0-use.local\n";
     let p = parse_lockfile(LockKind::YarnLock, berry, HOST);
     assert_eq!(names(&p), vec!["chalk@5.3.0"]);
+}
+
+#[test]
+fn bun_lock_sends_out_only_public_registry_packages() {
+    let lock = r#"{
+  "workspaces": { "": { "dependencies": { "react": "^18" }, }, },
+  "packages": {
+    "@app/lib": ["@app/lib@workspace:lib"],
+    "forked": ["forked@github:acme/forked#abc", {}, "acme-forked-abc"],
+    "tarball": ["tarball@https://example.org/t.tgz", {}],
+    "private": ["private@1.0.0", "https://HOST/npm/", {}, "sha512-a"],
+    "react": ["react@18.2.0", "", {}, "sha512-b"],
+  },
+}"#
+    .replace("HOST", HOST);
+    let p = parse_lockfile(LockKind::BunLock, &lock, HOST);
+    assert_eq!(names(&p), vec!["react@18.2.0"]);
+    assert_eq!(p.internal_skipped, 4);
 }
 
 #[test]

@@ -291,7 +291,7 @@ pub(crate) fn render_dependency_audit(
     }
     if !unsupported.is_empty() {
         notes.push(format!(
-            "- **Not auditable against OSV** ({}): {} — no advisory feed for that ecosystem.",
+            "- **Not auditable against OSV** ({}): {} — no advisory feed for that ecosystem, or a binary lockfile (`bun install --save-text-lockfile` turns `bun.lockb` into one that can be read).",
             unsupported.len(),
             unsupported.join(", ")
         ));

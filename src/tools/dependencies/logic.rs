@@ -20,6 +20,8 @@ pub(crate) fn lockfile_kind(path: &str) -> Option<LockKind> {
         "package-lock.json" | "npm-shrinkwrap.json" => LockKind::PackageLock,
         "yarn.lock" => LockKind::YarnLock,
         "pnpm-lock.yaml" => LockKind::PnpmLock,
+        "bun.lock" => LockKind::BunLock,
+        "bun.lockb" => LockKind::BunLockb,
         "composer.lock" => LockKind::ComposerLock,
         "go.sum" => LockKind::GoSum,
         "go.mod" => LockKind::GoMod,
@@ -259,6 +261,21 @@ pub(crate) fn parse_lockfile(kind: LockKind, text: &str, internal_host: &str) ->
                         p.push(Ecosystem::Npm, name, version);
                     }
                 }
+            }
+        }
+        LockKind::BunLock => {
+            let Some(doc) = bun_lock::parse(text) else {
+                return p;
+            };
+            for pkg in bun_lock::packages(&doc) {
+                // Workspaces, git checkouts, tarballs and paths have no version number.
+                if !pkg.version.starts_with(|c: char| c.is_ascii_digit())
+                    || is_internal_source(pkg.registry, internal_host)
+                {
+                    p.internal_skipped += 1;
+                    continue;
+                }
+                p.push(Ecosystem::Npm, pkg.name, pkg.version);
             }
         }
         LockKind::ComposerLock => {
@@ -553,7 +570,7 @@ pub(crate) fn parse_lockfile(kind: LockKind, text: &str, internal_host: &str) ->
                 }
             }
         }
-        LockKind::PodfileLock => {}
+        LockKind::PodfileLock | LockKind::BunLockb => {}
         LockKind::GradleBuild => super::build_files::gradle_build(text, &mut p),
         LockKind::TerraformLock => {
             // provider "registry.terraform.io/<ns>/<name>" { version = "x" … }. A
@@ -770,6 +787,7 @@ pub(crate) fn npm_roles(
         LockKind::PackageLock => npm_roles::graph_package_lock(lock)?,
         LockKind::YarnLock => npm_roles::graph_yarn_lock(lock),
         LockKind::PnpmLock => npm_roles::graph_pnpm_lock(lock),
+        LockKind::BunLock => bun_lock::graph(&bun_lock::parse(lock)?),
         _ => return None,
     };
     let manifest_roots = package_json.and_then(npm_roles::roots_from_package_json);
