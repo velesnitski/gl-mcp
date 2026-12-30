@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The Docker image uses a minimal base with no shell or package manager, and runs as a
+  non-root user. Mounted files must be readable by that user. (ADR 097)
+- Yanked dependency versions replaced. (ADR 097)
+
 ## [2.25.0] - 2026-12-24
 
 ### Added
